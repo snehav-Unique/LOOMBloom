@@ -3,6 +3,7 @@
   const $ = (s, r = document) => r.querySelector(s);
   const $$ = (s, r = document) => [...r.querySelectorAll(s)];
   const t = (k) => I18N.t(k);
+  const languageIcon = '<img class="language-icon" src="language-icon.png" alt="">';
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const money = (n) => "₹" + Number(n || 0).toLocaleString("en-IN");
   const app = $("#app");
@@ -56,29 +57,30 @@
     if (e.target === modal || e.target.closest("[data-close]")) closeModal();
   });
 
-  function speechLang() {
-    const s = Store.session();
-    if (s && s.role === "weaver") return Store.weaver().lang;
-    return I18N.lang;
-  }
-  function speak(text, lang = speechLang()) {
-    if (!window.speechSynthesis) { toast("🔇"); return; }
+  function speak(text, lang = I18N.lang) {
+    const unavailable = () => toast(`🔇 ${I18N.langName(lang)} · ${I18N.t("no_voice_out", I18N.lang)}`);
+    if (!window.speechSynthesis) { unavailable(); return; }
     speechSynthesis.cancel();
-    const u = new SpeechSynthesisUtterance(text);
     const code = I18N.speechCode(lang);
-    u.lang = code;
-    u.rate = 0.92;
     const voices = speechSynthesis.getVoices();
-    const v = voices.find((x) => x.lang.replace("_", "-").toLowerCase() === code.toLowerCase()) ||
-      voices.find((x) => x.lang.toLowerCase().startsWith(lang));
+    const voiceTag = (voice) => voice.lang.replace(/_/g, "-").toLowerCase();
+    const v = voices.find((voice) => voiceTag(voice) === code.toLowerCase()) ||
+      voices.find((voice) => voiceTag(voice).split("-")[0] === lang);
+    if (lang === "kn" && !v) { unavailable(); return; }
+    const u = new SpeechSynthesisUtterance(text);
+    u.lang = v ? voiceTag(v) : code;
+    u.rate = 0.92;
     if (v) u.voice = v;
-    else if (voices.length) toast(`🔇 ${I18N.langName(lang)} — ${t("no_voice_out")}`);
+    else if (voices.length) unavailable();
+    u.onerror = (event) => {
+      if (event.error !== "canceled" && event.error !== "interrupted") unavailable();
+    };
     speechSynthesis.speak(u);
   }
   if (window.speechSynthesis) speechSynthesis.getVoices();
   document.addEventListener("click", (e) => {
     const b = e.target.closest("[data-say]");
-    if (b) { e.preventDefault(); e.stopPropagation(); speak(b.dataset.say, b.dataset.sayLang || speechLang()); }
+    if (b) { e.preventDefault(); e.stopPropagation(); speak(b.dataset.say, b.dataset.sayLang); }
   });
   const sayBtn = (text, lang) => `<button type="button" class="say" data-say="${esc(text)}" ${lang ? `data-say-lang="${lang}"` : ""} aria-label="${t("listen")}" title="${t("listen")}">🔊</button>`;
 
@@ -211,7 +213,7 @@
         <header class="entry-top">
           <span class="wordmark">Loom <i>&amp;</i> Bloom</span>
           <label class="lang-select">
-            <span aria-hidden="true">🌐</span>
+            ${languageIcon}
             <span class="sr-only">${t("language")}</span>
             <select id="entry-lang">${UI_LANGS.map((l) => `<option value="${l.code}" lang="${l.code}" ${l.code === I18N.lang ? "selected" : ""}>${l.name}</option>`).join("")}</select>
           </label>
@@ -309,7 +311,7 @@
           <a href="#/buyer/requests" ${active === "requests" ? 'aria-current="page"' : ""}>📨 ${t("nav_requests")}${open ? ` <span class="count">${open}</span>` : ""}</a>
         </nav>
         <div class="topbar-end">
-          <label class="lang-select" title="${t("pref_lang")}"><span aria-hidden="true">🌐</span><span class="sr-only">${t("pref_lang")}</span>
+          <label class="lang-select" title="${t("pref_lang")}">${languageIcon}<span class="sr-only">${t("pref_lang")}</span>
             <select id="pref-lang">${UI_LANGS.map((l) => `<option value="${l.code}" ${l.code === b.prefLang ? "selected" : ""}>${l.name}</option>`).join("")}</select></label>
           <span class="who" title="${esc(b.name)}">${esc(b.name)}</span>
           <button class="link" id="sign-out">${t("sign_out")}</button>
@@ -559,7 +561,7 @@
         <h2>${esc(d.name)}</h2>
         <p class="by">${t("by")} <strong>${esc(l.brand)}</strong> ${trustBadge(l.weaverId)} ${l.boosted ? `<span class="tag boosted">🚀 ${t("boosted")}</span>` : ""}</p>
         ${translated ? `<p class="translated">🌐 ${t("auto_translated")} ${esc(I18N.langName(origLang))} · <button class="link" id="toggle-orig">${t("show_original")}</button></p>` : ""}
-        <p class="story">${esc(d.story)}</p>
+        <p class="story">${esc(d.story)} ${sayBtn(`${d.name}. ${d.story}`, L)}</p>
         <blockquote class="orig" id="orig" lang="${esc(origLang)}" hidden>${esc(original).replace(/\n/g, "<br>")}</blockquote>
         <div class="row">${l.audio ? `<audio controls src="${l.audio}" class="maker-audio"></audio>` : `<button type="button" class="btn ghost small" data-say="${esc(l.transcript || d.story)}" data-say-lang="${esc(l.transcriptLang || L)}">🔊 ${t("hear_maker")}</button>`}</div>
         <dl class="facts">
@@ -893,7 +895,8 @@
     };
     const wrapSel = document.createElement("label");
     wrapSel.className = "lang-select";
-    wrapSel.append("🌐 ", sel);
+    wrapSel.innerHTML = languageIcon;
+    wrapSel.append(sel);
     $("#pub-langs").append(wrapSel);
   }
   /* Count one view per page per browser tab session, so language switches don't inflate stats. */

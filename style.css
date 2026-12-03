@@ -176,6 +176,7 @@ h1 .say, h2 .say { margin-left: .3rem; }
 .tabs-nav a[aria-current=page] { background: var(--ink); color: #fff; }
 .topbar-end { margin-left: auto; display: flex; align-items: center; gap: .8rem; }
 .lang-select { display: inline-flex; align-items: center; gap: .3rem; }
+.language-icon { display: block; flex: none; width: 2rem; height: 2rem; object-fit: contain; }
 .lang-select select { width: auto; padding: .45rem .6rem; border-radius: 999px; font-size: .9rem; }
 .lang-select.big select { padding: .7rem 1rem; font-size: 1.05rem; }
 .who { font-weight: 600; max-width: 14ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
