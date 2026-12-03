@@ -111,10 +111,14 @@ h1 .say, h2 .say { margin-left: .3rem; }
 
 /* ---------- entry ---------- */
 .entry { max-width: 1180px; margin: 0 auto; padding: 0 clamp(1rem, 4vw, 2.5rem) 2rem; animation: fadeUp .5s ease-out; }
-.entry-top { display: flex; align-items: center; justify-content: space-between; gap: 1rem; flex-wrap: wrap; padding: 1.2rem 0; }
-.lang-pills { display: flex; flex-wrap: wrap; gap: .35rem; }
-.lang-pills button { border: 1.5px solid var(--line); background: #fff; padding: .38rem .8rem; border-radius: 999px; font-size: .92rem; }
-.lang-pills button[aria-checked=true] { background: var(--ink); color: #fff; border-color: var(--ink); }
+@media (prefers-reduced-motion: no-preference) {
+  .entry.opening { animation: entryZoom .65s ease-out; transform-origin: top center; }
+}
+@keyframes entryZoom {
+  from { opacity: 0; transform: scale(.97); }
+  to { opacity: 1; transform: scale(1); }
+}
+.entry-top { display: flex; align-items: center; justify-content: space-between; gap: .5rem; padding: 1.2rem 0; }
 .entry-hero { padding: clamp(2rem, 7vw, 5rem) 0 clamp(1.5rem, 4vw, 3rem); max-width: 860px; }
 .entry-hero h1 { font-size: clamp(2.4rem, 7vw, 5.2rem); letter-spacing: -.035em; line-height: 1.02; }
 .entry-sub { font-size: 1.12rem; color: var(--ink-2); max-width: 46ch; margin-top: 1.2rem; }

@@ -1,5 +1,5 @@
 /* Loom & Bloom — interface language layer.
-   UI strings are hand-written for 7 languages; any missing key falls back to English.
+   Missing interface strings fall back to English.
    Voice input supports every language in VOICE_LANGS (browser speech engines permitting). */
 
 const UI_LANGS = [
@@ -9,12 +9,12 @@ const UI_LANGS = [
   { code: "ta", name: "தமிழ்", speech: "ta-IN" },
   { code: "te", name: "తెలుగు", speech: "te-IN" },
   { code: "bn", name: "বাংলা", speech: "bn-IN" },
-  { code: "mr", name: "मराठी", speech: "mr-IN" }
+  { code: "mr", name: "मराठी", speech: "mr-IN" },
+  { code: "ml", name: "മലയാളം", speech: "ml-IN" }
 ];
 
 const VOICE_LANGS = [
   ...UI_LANGS,
-  { code: "ml", name: "മലയാളം", speech: "ml-IN" },
   { code: "gu", name: "ગુજરાતી", speech: "gu-IN" },
   { code: "pa", name: "ਪੰਜਾਬੀ", speech: "pa-IN" },
   { code: "or", name: "ଓଡ଼ିଆ", speech: "or-IN" },
@@ -1079,6 +1079,27 @@ const STRINGS = {
     open_shop_page: "दुकान पान उघडा",
     sample_note: "नमुने आवड दाखवतात. पैसे भरलेल्या ट्रायल ऑर्डर खरी मागणी दाखवतात."
   }
+};
+
+STRINGS.ml = {
+  language: "ഭാഷ",
+  tagline: "കൈത്തറി, നെയ്ത്തുതറിയിൽ നിന്ന് നേരെ കടയിലേക്ക്.",
+  eyebrow_entry: "കൈത്തറി വിപണി",
+  entry_sub: "നെയ്ത്തുകാർ സ്വന്തം ഭാഷയിൽ സംസാരിക്കുന്നു. കടകൾ ഇഷ്ടമുള്ള നെയ്ത്ത് കണ്ടെത്തി, കുറച്ച് ഉൽപ്പന്നങ്ങൾ പരീക്ഷിച്ച ശേഷം കൂടുതൽ വാങ്ങുന്നു.",
+  entry_q: "നിങ്ങൾ ആരാണ്?",
+  role_buyer: "ഞാൻ വാങ്ങുന്നു",
+  role_buyer_sub: "കടകൾക്കും മൊത്തവ്യാപാരികൾക്കും സ്വന്തം ആവശ്യത്തിന് വാങ്ങുന്നവർക്കും",
+  role_weaver: "ഞാൻ നെയ്യുന്നു",
+  role_weaver_sub: "നെയ്ത്തുകാർക്കും നിർമാതാക്കൾക്കും സഹകരണ സംഘങ്ങൾക്കും",
+  how_1: "നെയ്ത്തുകാർ ഏത് ഇന്ത്യൻ ഭാഷയിലും ശബ്ദസന്ദേശം റെക്കോർഡ് ചെയ്യുന്നു",
+  how_2: "AI അത് പോസ്റ്ററും വീഡിയോ പരസ്യവും കടകൾക്കുള്ള പരിചയപ്പെടുത്തലുമാക്കി മാറ്റുന്നു",
+  how_3: "കൂടുതൽ വാങ്ങുന്നതിന് മുമ്പ് കടകൾ ചെറിയൊരു ബാച്ച് പരീക്ഷിക്കുന്നു",
+  voice_langs: "ശബ്ദ ഇൻപുട്ട് ലഭ്യമായ ഭാഷകൾ",
+  reset_demo: "ഡെമോ ഡാറ്റ പുനഃസജ്ജമാക്കുക",
+  listen: "കേൾക്കുക",
+  back: "തിരികെ",
+  continue: "തുടരുക",
+  pref_lang: "ഇഷ്ടമുള്ള ഭാഷ"
 };
 
 const I18N = {

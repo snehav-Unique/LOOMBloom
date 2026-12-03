@@ -205,29 +205,16 @@
   window.addEventListener("hashchange", route);
 
   /* ============ entry ============ */
-  function langPills(current, onPick) {
-    const wrap = document.createElement("div");
-    wrap.className = "lang-pills";
-    wrap.setAttribute("role", "radiogroup");
-    wrap.setAttribute("aria-label", t("language"));
-    for (const l of UI_LANGS) {
-      const b = document.createElement("button");
-      b.type = "button";
-      b.textContent = l.name;
-      b.setAttribute("role", "radio");
-      b.setAttribute("aria-checked", String(l.code === current));
-      b.onclick = () => onPick(l.code);
-      wrap.append(b);
-    }
-    return wrap;
-  }
-
   function viewEntry() {
     app.innerHTML = `
       <div class="entry">
         <header class="entry-top">
           <span class="wordmark">Loom <i>&amp;</i> Bloom</span>
-          <div id="entry-langs"></div>
+          <label class="lang-select">
+            <span aria-hidden="true">🌐</span>
+            <span class="sr-only">${t("language")}</span>
+            <select id="entry-lang">${UI_LANGS.map((l) => `<option value="${l.code}" lang="${l.code}" ${l.code === I18N.lang ? "selected" : ""}>${l.name}</option>`).join("")}</select>
+          </label>
         </header>
         <section class="entry-hero">
           <p class="eyebrow">${t("eyebrow_entry")}</p>
@@ -253,7 +240,11 @@
         <footer class="entry-foot"><span>${t("voice_langs")}: ${VOICE_LANGS.map((l) => l.name).join(" · ")}</span>
           <button class="link" id="reset-demo">${t("reset_demo")}</button></footer>
       </div>`;
-    $("#entry-langs").append(langPills(I18N.lang, (code) => { Store.setLang(code); route(); }));
+    $("#entry-lang").onchange = (e) => {
+      Store.setLang(e.target.value);
+      route();
+      $("#entry-lang").focus();
+    };
     $("#reset-demo").onclick = () => { Store.reset(); toast("✓"); route(); };
   }
 
@@ -1509,6 +1500,7 @@
       splash.classList.add("leaving");
       app.hidden = false;
       route();
+      $(".entry", app)?.classList.add("opening");
       setTimeout(() => splash.remove(), 450);
     }, reduce ? 600 : 2000);
   }
