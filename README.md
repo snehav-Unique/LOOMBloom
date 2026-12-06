@@ -34,6 +34,12 @@ Use **Chrome or Edge** for voice input (Web Speech API). Opening `index.html` st
 
 *Reset demo data* is at the bottom of the entry page.
 
+### Branding assistant
+
+Sign in as a weaver and open **Brand**. Describe your brand in English to get a suggested style, or select a template yourself. Each template includes a palette, poster and video end-card previews, photo direction, a short storyboard, and caption guidance. Select one of your collections to preview its photo and export a PNG poster or WebM video. Saving a style applies it to future downloads from your ad kits in this browser.
+
+The vibe matcher scores words from a small set of handloom briefs labeled for this project. The public [USWDS colour tokens](https://designsystem.digital.gov/design-tokens/color/system-tokens/) and [Tailwind theme](https://github.com/tailwindlabs/tailwindcss/blob/main/packages/tailwindcss/theme.css) informed the palette tokens and their roles. Recommendation, preview, and export run in the browser.
+
 ## How it's built
 
 | File | What it does |

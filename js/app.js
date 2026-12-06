@@ -9,6 +9,7 @@
   const app = $("#app");
   const modal = $("#modal");
   const modalBody = $("#modal-body");
+  const agentButton = $("#loom-agent");
   const ui = { intent: null, mode: "describe", returnTo: null, draft: null, cleanups: [], recognizer: null };
 
   const GARMENT_ICON = { saree: "🥻", kurta: "👘", dupatta: "🧣", stole: "🧣", fabric: "🧵", dhoti: "🩳", lehenga: "👗" };
@@ -42,6 +43,8 @@
 
   function openModal(content, cls = "") {
     modal.className = cls;
+    if (cls === "agent-modal") modal.setAttribute("aria-labelledby", "agent-title");
+    else modal.removeAttribute("aria-labelledby");
     modalBody.replaceChildren();
     if (typeof content === "string") modalBody.innerHTML = content; else modalBody.append(content);
     if (!modal.open) modal.showModal();
@@ -176,6 +179,7 @@
     const parts = path.split("/").filter(Boolean);
     const params = new URLSearchParams(query || "");
     const s = Store.session();
+    agentButton.hidden = !(s && (s.role === "buyer" ? Store.buyer() : Store.weaver()));
     if (s && s.role === "buyer" && Store.buyer()) I18N.lang = I18N.uiLang(Store.buyer().prefLang);
     else if (s && s.role === "weaver" && Store.weaver()) I18N.lang = I18N.uiLang(Store.weaver().lang);
     else I18N.lang = I18N.uiLang(Store.state.uiLang);
@@ -198,6 +202,7 @@
       if (page === "new") return viewNew();
       if (page === "inbox") return viewInbox();
       if (page === "results") return viewResults();
+      if (page === "brand") return viewBranding();
       return viewWeaverHome(extra);
     }
     if (s && s.role === "buyer" && Store.buyer()) return go("#/buyer/find");
@@ -966,6 +971,7 @@
         <a href="#/weaver/new" class="nav-new" ${active === "new" ? 'aria-current="page"' : ""}><span class="ic">➕</span><span>${t("w_new")}</span></a>
         <a href="#/weaver/inbox" ${active === "inbox" ? 'aria-current="page"' : ""}><span class="ic">✉️${unread ? `<span class="count">${unread}</span>` : ""}</span><span>${t("w_inbox")}</span></a>
         <a href="#/weaver/results" ${active === "results" ? 'aria-current="page"' : ""}><span class="ic">📈</span><span>${t("w_results")}</span></a>
+        <a href="#/weaver/brand" ${active === "brand" ? 'aria-current="page"' : ""}><span class="ic" aria-hidden="true">◈</span><span>Brand</span></a>
       </nav>
       <main id="view" class="view weaver-view" data-trust="${tr.score}"></main>`;
     $("#w-lang-top").onchange = (e) => { w.lang = e.target.value; Store.save(); route(); };
@@ -1033,13 +1039,108 @@
   }
 
   /* Poster + video + WhatsApp for an already published collection. */
-  function openAdKit(l) {
+  function openAdKit(l, theme) {
     const w = Store.weaver();
     const d = textFor(l, w.lang);
     const box = document.createElement("div");
     box.innerHTML = `<h2>🖼️ ${esc(d.name)}</h2><div class="ad-kit" id="kit"></div>`;
     openModal(box, "wide");
-    renderAdKit($("#kit", box), l, d, w.lang, true);
+    renderAdKit($("#kit", box), l, d, w.lang, Boolean(l.published), theme);
+  }
+
+  function viewBranding() {
+    const w = Store.weaver();
+    const view = weaverShell("brand");
+    const listings = Store.byWeaver(w.id).filter((listing) => listing.published);
+    const draft = ui.draft;
+    if (draft?.weaverId === w.id && !draft.published && draft.image && draft.attrs && draft.terms) {
+      listings.unshift(draftListing(draft));
+    }
+    view.innerHTML = `
+      <section lang="en" class="brand-studio">
+        <header class="page-head"><h1>Branding assistant</h1><p class="muted">Describe the feel you want for ${esc(w.brand)} and preview a matching poster and video direction.</p></header>
+        <div class="brand-grid">
+          <div class="brand-controls">
+            <form class="form" id="brand-brief">
+              <label for="brand-description">How should your brand feel?</label>
+              <textarea id="brand-description" rows="4" maxlength="500" required placeholder="For example, warm and traditional, with the feel of an heirloom.">${esc(w.branding?.brief || "")}</textarea>
+              <button type="submit" class="btn primary">Find my style</button>
+            </form>
+            <label for="brand-template">Template</label>
+            <select id="brand-template">${Object.entries(Branding.templates).map(([id, theme]) =>
+              `<option value="${id}">${theme.name}</option>`).join("")}</select>
+            <p id="brand-match" role="status"></p>
+            <button type="button" class="btn ghost" id="brand-save">Save as my brand style</button>
+            <p id="brand-status" role="status"></p>
+            <label for="brand-listing">Collection to preview</label>
+            <select id="brand-listing">
+              <option value="">Example layout</option>
+              ${listings.map((listing) => `<option value="${esc(listing.id)}">${esc(textFor(listing, I18N.lang).name)}${listing.published ? "" : " (draft)"}</option>`).join("")}
+            </select>
+            <button type="button" class="btn primary" id="brand-create" disabled>Make poster and video</button>
+            ${!listings.length ? '<p class="muted">Add a photo and fill in your collection details to make downloads.</p><a href="#/weaver/new">Create a collection</a>' : ""}
+          </div>
+          <div id="brand-preview"></div>
+        </div>
+      </section>`;
+    const form = $("#brand-brief", view);
+    const brief = $("#brand-description", view);
+    const template = $("#brand-template", view);
+    const collection = $("#brand-listing", view);
+    const create = $("#brand-create", view);
+    const match = $("#brand-match", view);
+    const status = $("#brand-status", view);
+    const preview = $("#brand-preview", view);
+    if (Branding.template(w.branding?.template)) template.value = w.branding.template;
+    if (listings.length) collection.value = listings[0].id;
+    const selectedListing = () => listings.find((listing) => listing.id === collection.value);
+
+    function render() {
+      const theme = Branding.template(template.value);
+      const listing = selectedListing();
+      const headline = listing ? textFor(listing, I18N.lang).name : theme.headline;
+      create.disabled = !listing;
+      preview.style.cssText = `--brand-paper:${theme.paper};--brand-ink:${theme.ink};--brand-primary:${theme.primary};--brand-accent:${theme.accent};--brand-radius:${theme.radius / 2}px`;
+      preview.innerHTML = `
+        <h2>${theme.name}</h2><p>${theme.feel}</p>
+        <ul class="brand-palette" aria-label="Brand colour palette">${[["Background", theme.paper], ["Text", theme.ink], ["Primary", theme.primary], ["Accent", theme.accent]].map(([label, colour]) =>
+          `<li><span style="background:${colour}"></span>${label}<small>${colour}</small></li>`).join("")}</ul>
+        <div class="brand-previews" data-type="${theme.type}" data-edge="${theme.edge}">
+          <figure><div class="brand-mock poster-mock"><small>${esc(w.brand)}</small><div class="brand-photo"></div><strong>${esc(headline)}</strong><span>Request a sample</span></div><figcaption>Poster layout · 4:5</figcaption></figure>
+          <figure><div class="brand-mock video-mock"><div class="brand-photo"></div><strong>${esc(headline)}</strong><span>Request a sample</span></div><figcaption>Video end card · 9:16</figcaption></figure>
+        </div>
+        <div class="brand-direction">
+          <h3>Photography</h3><p>${theme.photography}</p>
+          <h3>Video storyboard</h3><ol><li>0–3 s · Introduce the collection with the main photo.</li><li>3–6 s · Highlight the fabric and weave as colour bars appear.</li><li>6–9 s · Show the price, lead time and sample invitation.</li></ol>
+          <h3>Caption template</h3><p>${theme.caption}</p>
+        </div>`;
+      if (listing) for (const frame of $$(".brand-photo", preview)) frame.append(Art.imageEl(listing));
+    }
+
+    form.onsubmit = (event) => {
+      event.preventDefault();
+      const { id, cues } = Branding.recommend(brief.value.trim());
+      if (cues.length) template.value = id;
+      match.textContent = cues.length ? `Matched cues: ${cues.join(", ")}` : "Try words like traditional, minimal, festive or elegant, or pick a template.";
+      status.textContent = "";
+      render();
+    };
+    template.onchange = () => { match.textContent = ""; status.textContent = ""; render(); };
+    collection.onchange = render;
+    $("#brand-save", view).onclick = () => {
+      const previous = w.branding;
+      w.branding = { template: template.value, brief: brief.value.trim() };
+      if (Store.save()) status.textContent = "Saved. Your ad kits will use this style.";
+      else {
+        w.branding = previous;
+        status.textContent = "The browser could not save your style.";
+      }
+    };
+    create.onclick = () => {
+      const listing = selectedListing();
+      if (listing) openAdKit(listing, Branding.template(template.value));
+    };
+    render();
   }
 
   /* ============ weaver: new collection (LoomVoice wizard) ============ */
@@ -1261,7 +1362,7 @@
   }
 
   /* Poster, video ad, WhatsApp caption, shop pitch and product page — each one listenable. */
-  function renderAdKit(box, l, d, lang, published) {
+  function renderAdKit(box, l, d, lang, published, theme = Branding.template(Store.weaver(l.weaverId)?.branding?.template)) {
     const L = I18N.uiLang(lang);
     box.innerHTML = `
       <div class="kit-tabs" role="tablist">
@@ -1286,8 +1387,8 @@
       if (tab.dataset.kit === "video") vid.play(); else vid.stop();
     };
     const poster = $("canvas.poster", box);
-    Art.drawPoster(poster, l, d, L);
-    const vid = Art.videoAd($("canvas.video", box), l, d, L);
+    const posterReady = Art.drawPoster(poster, l, d, L, theme);
+    const vid = Art.videoAd($("canvas.video", box), l, d, L, theme);
     ui.cleanups.push(() => vid.stop());
     $(".wa-img", box).append(Art.imageEl(l));
     const mini = $(".mini-page", box);
@@ -1300,9 +1401,11 @@
       const name = (l.brand + "-" + d.name).replace(/[^\p{L}\p{N}]+/gu, "-").slice(0, 60);
       try {
         if (b.dataset.dl === "poster") {
+          await posterReady;
           poster.toBlob((blob) => blob ? download(blob, name + ".png") : toast(t("need_server")), "image/png");
         } else {
           b.disabled = true; b.textContent = "⏺ …";
+          await vid.ready;
           const blob = await vid.record();
           download(blob, name + ".webm");
           b.disabled = false; b.textContent = "⬇ " + t("download");
@@ -1331,7 +1434,7 @@
           <button class="btn primary huge wide" id="approve">✓ ${t("approve_publish")}</button>
         </div>
       </div>`;
-    Art.drawPoster($("canvas", box), l, d, L);
+    Art.drawPoster($("canvas", box), l, d, L, Branding.template(Store.weaver()?.branding?.template));
     $("#approve", box).onclick = () => {
       l.published = true;
       l.title = AI.draft(l, "en").name;
@@ -1494,6 +1597,82 @@
       s.onpointerleave = () => { tip.hidden = true; };
     }
   }
+
+  /* ============ marketplace assistant ============ */
+  agentButton.onclick = () => {
+    const session = Store.session();
+    if (!session) return;
+    const buyer = session.role === "buyer";
+    const account = buyer ? Store.buyer() : Store.weaver();
+    if (!account) return;
+    const body = openModal(`
+      <section class="agent-panel" lang="en">
+        <h2 id="agent-title">Loom Assistant</h2>
+        <div class="agent-log" role="log" aria-label="Conversation" tabindex="0">
+          <p>${buyer ? "I can help you find collections and check your requests." : "I can help you prepare a collection and review your inbox."}</p>
+        </div>
+        <div class="chips">${LoomAgent.prompts[session.role].map((p) =>
+          `<button type="button" class="chip" data-prompt="${esc(p)}">${esc(p)}</button>`).join("")}</div>
+        <form class="agent-form">
+          <label class="sr-only" for="agent-input">Message Loom Assistant</label>
+          <input id="agent-input" type="text" maxlength="1000" placeholder="Type a message" required>
+          <button class="btn primary" type="submit">Send</button>
+        </form>
+      </section>`, "agent-modal");
+    const log = $(".agent-log", body);
+    const input = $("#agent-input", body);
+    input.focus();
+
+    function send(message) {
+      const text = message.trim();
+      if (!text) return;
+      const answer = LoomAgent.reply(session.role, text, {
+        account, lang: I18N.lang,
+        listings: buyer ? Store.published() : [],
+        messages: buyer ? Store.outbox(account.id) : Store.inbox(account.id)
+      });
+      const turn = document.createElement("div");
+      turn.innerHTML = `
+        <p class="agent-message"><strong>You</strong><br>${esc(text)}</p>
+        <div class="agent-answer"><p>${esc(answer.text)}</p>
+          ${answer.matches?.length ? `<ul>${answer.matches.map(({ listing, reasons }) => `
+            <li><a href="#/c/${encodeURIComponent(listing.id)}?src=search">${esc(textFor(listing, I18N.lang).name)}</a>
+              <span> · ${money(listing.price)} each · ${listing.leadDays} days</span>
+              <small>${esc(reasons.filter((r) => r.ok === "yes").map((r) => r.label).join(" · "))}</small></li>`).join("")}</ul>` : ""}
+          ${answer.link ? `<a class="btn ghost" href="${answer.link[1]}">${answer.link[0]}</a>` : ""}
+          ${answer.search ? '<button type="button" class="btn ghost" data-search>Open in search</button>' : ""}
+          ${answer.draft ? '<button type="button" class="btn ghost" data-draft>Open collection editor</button>' : ""}
+        </div>`;
+      for (const link of $$("a", turn)) link.addEventListener("click", closeModal);
+      const search = $("[data-search]", turn);
+      if (search) search.onclick = () => {
+        ui.mode = "describe";
+        ui.intent = AI.understand(answer.search);
+        go("#/buyer/find");
+      };
+      const draft = $("[data-draft]", turn);
+      if (draft) {
+        const canApply = !ui.draft || ui.draft.weaverId !== account.id || ui.draft.published ||
+          (ui.draft.step < 2 && !ui.draft.transcript);
+        if (canApply) draft.textContent = "Use notes in collection editor";
+        draft.onclick = () => {
+          if (canApply && Store.session()?.id === account.id) {
+            if (!ui.draft || ui.draft.weaverId !== account.id || ui.draft.published) {
+              ui.draft = { ...newDraft(), weaverId: account.id };
+            }
+            ui.draft.transcript = answer.draft;
+          }
+          go("#/weaver/new");
+        };
+      }
+      log.append(turn);
+      log.scrollTop = log.scrollHeight;
+      input.value = "";
+      input.focus();
+    }
+    $(".agent-form", body).onsubmit = (event) => { event.preventDefault(); send(input.value); };
+    for (const prompt of $$("[data-prompt]", body)) prompt.onclick = () => send(prompt.dataset.prompt);
+  };
 
   /* ============ boot: two seconds of loom, then the site ============ */
   function boot() {

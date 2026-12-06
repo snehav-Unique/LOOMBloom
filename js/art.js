@@ -192,6 +192,10 @@ const Art = (() => {
 
   const SERIF = "'Fraunces', Georgia, 'Nirmala UI', serif";
   const SANS = "'Inter', 'Nirmala UI', 'Noto Sans', system-ui, sans-serif";
+  const DEFAULT_AD_STYLE = {
+    paper: "#fbf7f0", ink: "#2b1d17", primary: "#7a2a24", accent: "#c9a14a",
+    surface: "#f1e5d3", type: "serif", edge: "woven", motion: .03
+  };
 
   function loomMark(ctx, x, y, s, color = "#7a2a24") {
     ctx.save();
@@ -207,23 +211,25 @@ const Art = (() => {
   }
 
   /* ---------- poster (1080 × 1350) ---------- */
-  async function drawPoster(canvas, l, d, lang) {
+  async function drawPoster(canvas, l, d, lang, theme) {
+    const style = theme || DEFAULT_AD_STYLE;
+    const titleFont = style.type === "sans" ? SANS : SERIF;
     canvas.width = 1080; canvas.height = 1350;
     const ctx = canvas.getContext("2d");
     const pic = await loadDrawable(l);
-    ctx.fillStyle = "#fbf7f0"; ctx.fillRect(0, 0, 1080, 1350);
-    // woven edge
-    for (let i = 0; i < 1080; i += 18) {
-      ctx.fillStyle = i % 36 ? "#7a2a24" : "#c9a14a";
-      ctx.fillRect(i, 0, 18, 14); ctx.fillRect(i, 1336, 18, 14);
+    ctx.fillStyle = style.paper; ctx.fillRect(0, 0, 1080, 1350);
+    const stripe = { solid: 1080, blocks: 180, woven: 18 }[style.edge];
+    for (let i = 0; i < 1080; i += stripe) {
+      ctx.fillStyle = i % (stripe * 2) ? style.primary : style.accent;
+      ctx.fillRect(i, 0, stripe, 14); ctx.fillRect(i, 1336, stripe, 14);
     }
-    loomMark(ctx, 92, 92, 64);
-    ctx.fillStyle = "#2b1d17"; ctx.font = `600 40px ${SERIF}`; ctx.textBaseline = "middle";
-    ctx.fillText(l.brand, 142, 92);
-    ctx.fillStyle = "#7a2a24"; ctx.font = `600 22px ${SANS}`; ctx.textAlign = "right";
+    loomMark(ctx, 92, 92, 64, theme ? style.ink : style.primary);
+    ctx.fillStyle = style.ink; ctx.font = `600 40px ${titleFont}`; ctx.textBaseline = "middle";
+    ctx.fillText(l.brand, 142, 92, 570);
+    ctx.fillStyle = theme ? style.ink : style.primary; ctx.font = `600 22px ${SANS}`; ctx.textAlign = "right";
     ctx.fillText("✦ " + [l.fabric && AI.word("fabric", l.fabric, lang), AI.word("garment", l.garment || "saree", lang)].filter(Boolean).join(" "), 1010, 92);
     ctx.textAlign = "left";
-    ctx.save(); roundRect(ctx, 70, 150, 940, 800, 28); ctx.clip();
+    ctx.save(); roundRect(ctx, 70, 150, 940, 800, style.radius ?? 28); ctx.clip();
     drawCover(ctx, pic, 70, 150, 940, 800, 1, 0.35);
     const g = ctx.createLinearGradient(0, 760, 0, 950); g.addColorStop(0, "rgba(20,10,6,0)"); g.addColorStop(1, "rgba(20,10,6,.55)");
     ctx.fillStyle = g; ctx.fillRect(70, 760, 940, 190);
@@ -233,7 +239,7 @@ const Art = (() => {
       ctx.beginPath(); ctx.arc(120 + i * 62, 900, 22, 0, Math.PI * 2);
       ctx.fillStyle = hex(c); ctx.fill(); ctx.lineWidth = 5; ctx.strokeStyle = "#fff"; ctx.stroke();
     });
-    ctx.fillStyle = "#2b1d17"; ctx.font = `500 62px ${SERIF}`; ctx.textBaseline = "alphabetic";
+    ctx.fillStyle = style.ink; ctx.font = `500 62px ${titleFont}`; ctx.textBaseline = "alphabetic";
     const lines = wrap(ctx, d.name, 920).slice(0, 2);
     lines.forEach((ln, i) => ctx.fillText(ln, 70, 1035 + i * 70));
     const y = 1035 + lines.length * 70 + 10;
@@ -242,21 +248,23 @@ const Art = (() => {
     let cx = 70;
     for (const chip of chips) {
       const w = ctx.measureText(chip).width + 40;
-      roundRect(ctx, cx, y, w, 56, 28); ctx.fillStyle = "#f1e5d3"; ctx.fill();
-      ctx.fillStyle = "#2b1d17"; ctx.fillText(chip, cx + 20, y + 38);
+      roundRect(ctx, cx, y, w, 56, style.radius ?? 28); ctx.fillStyle = style.surface; ctx.fill();
+      ctx.fillStyle = style.ink; ctx.fillText(chip, cx + 20, y + 38);
       cx += w + 14;
     }
     const cta = I18N.t("request_sample", lang);
     ctx.font = `700 30px ${SANS}`;
     const cw = ctx.measureText(cta).width + 70;
-    roundRect(ctx, 1010 - cw, 1230, cw, 72, 36); ctx.fillStyle = "#7a2a24"; ctx.fill();
+    roundRect(ctx, 1010 - cw, 1230, cw, 72, style.radius ?? 36); ctx.fillStyle = style.primary; ctx.fill();
     ctx.fillStyle = "#fff"; ctx.fillText(cta + " →", 1010 - cw + 30, 1276);
-    ctx.fillStyle = "#7a6656"; ctx.font = `500 24px ${SANS}`;
+    ctx.fillStyle = theme ? style.ink : "#7a6656"; ctx.font = `500 24px ${SANS}`;
     ctx.fillText(`${I18N.t("order_trial", lang)}: ${l.trialQty || 3} ${I18N.t("pieces", lang)}`, 70, 1276);
   }
 
   /* ---------- video ad (540 × 960, 9 s loop) ---------- */
-  function videoAd(canvas, l, d, lang) {
+  function videoAd(canvas, l, d, lang, theme) {
+    const style = theme || DEFAULT_AD_STYLE;
+    const titleFont = style.type === "sans" ? SANS : SERIF;
     canvas.width = 540; canvas.height = 960;
     const ctx = canvas.getContext("2d");
     let pic = null, raf = 0, t0 = 0;
@@ -268,17 +276,17 @@ const Art = (() => {
       const t = ms / 1000;
       ctx.clearRect(0, 0, 540, 960);
       if (t < 6) {
-        const zoom = 1 + t * 0.03;
+        const zoom = 1 + t * style.motion;
         drawCover(ctx, pic, 0, 0, 540, 960, zoom, 0.3 + t * 0.03);
         const g = ctx.createLinearGradient(0, 520, 0, 960);
         g.addColorStop(0, "rgba(20,10,6,0)"); g.addColorStop(1, "rgba(20,10,6,.78)");
         ctx.fillStyle = g; ctx.fillRect(0, 0, 540, 960);
         ctx.globalAlpha = ease(t / 0.8);
         loomMark(ctx, 48, 58, 40, "#fff");
-        ctx.fillStyle = "#fff"; ctx.font = `600 26px ${SERIF}`; ctx.textBaseline = "middle";
-        ctx.fillText(l.brand, 80, 58);
+        ctx.fillStyle = "#fff"; ctx.font = `600 26px ${titleFont}`; ctx.textBaseline = "middle";
+        ctx.fillText(l.brand, 80, 58, 420);
         ctx.textBaseline = "alphabetic";
-        ctx.font = `500 44px ${SERIF}`;
+        ctx.font = `500 44px ${titleFont}`;
         wrap(ctx, d.name, 470).slice(0, 2).forEach((ln, i) => ctx.fillText(ln, 36, 800 + i * 52 - ease((t - 0.3) / 1) * 20));
         ctx.globalAlpha = 1;
         if (t > 2.6) {
@@ -298,19 +306,19 @@ const Art = (() => {
         }
       } else {
         const p = ease((t - 6) / 0.7);
-        ctx.fillStyle = "#fbf7f0"; ctx.fillRect(0, 0, 540, 960);
-        ctx.save(); roundRect(ctx, 40, 60 + (1 - p) * 40, 460, 520, 22); ctx.clip();
+        ctx.fillStyle = style.paper; ctx.fillRect(0, 0, 540, 960);
+        ctx.save(); roundRect(ctx, 40, 60 + (1 - p) * 40, 460, 520, (style.radius ?? 44) / 2); ctx.clip();
         drawCover(ctx, pic, 40, 60, 460, 520, 1.05, 0.35); ctx.restore();
         ctx.globalAlpha = p;
-        ctx.fillStyle = "#2b1d17"; ctx.font = `500 34px ${SERIF}`;
+        ctx.fillStyle = style.ink; ctx.font = `500 34px ${titleFont}`;
         wrap(ctx, d.name, 460).slice(0, 2).forEach((ln, i) => ctx.fillText(ln, 40, 640 + i * 42));
-        ctx.font = `700 54px ${SANS}`; ctx.fillStyle = "#7a2a24";
+        ctx.font = `700 54px ${SANS}`; ctx.fillStyle = theme ? style.ink : style.primary;
         ctx.fillText(`₹${(l.price || 0).toLocaleString("en-IN")}`, 40, 760);
-        ctx.font = `500 22px ${SANS}`; ctx.fillStyle = "#5c4a3e";
+        ctx.font = `500 22px ${SANS}`; ctx.fillStyle = theme ? style.ink : "#5c4a3e";
         ctx.fillText(`${I18N.t("per_piece", lang)} · ${I18N.t("ready_in", lang)} ${l.leadDays} ${I18N.t("days", lang)}`, 40, 796);
         const pulse = 1 + Math.sin(t * 6) * 0.03;
         ctx.save(); ctx.translate(270, 872); ctx.scale(pulse, pulse);
-        roundRect(ctx, -220, -36, 440, 72, 36); ctx.fillStyle = "#7a2a24"; ctx.fill();
+        roundRect(ctx, -220, -36, 440, 72, style.radius ?? 36); ctx.fillStyle = style.primary; ctx.fill();
         ctx.fillStyle = "#fff"; ctx.font = `700 26px ${SANS}`; ctx.textAlign = "center"; ctx.textBaseline = "middle";
         ctx.fillText(`${I18N.t("request_sample", lang)} · ${l.trialQty || 3}`, 0, 1);
         ctx.restore(); ctx.textAlign = "left"; ctx.textBaseline = "alphabetic";
@@ -318,7 +326,7 @@ const Art = (() => {
       }
       // progress bar
       ctx.fillStyle = "rgba(255,255,255,.5)"; ctx.fillRect(0, 0, 540, 5);
-      ctx.fillStyle = "#c9a14a"; ctx.fillRect(0, 0, 540 * (ms / DURATION), 5);
+      ctx.fillStyle = style.accent; ctx.fillRect(0, 0, 540 * (ms / DURATION), 5);
     }
 
     function loop(now) {
