@@ -1,0 +1,458 @@
+﻿(() => {
+  const { $, main, esc, label, rupees, title, notice, number, media, sampleVideo, formValues, draftAgent } = Jury;
+  const languages = {
+    en: {
+      name: "English", locale: "en-IN", start: "Start in English",
+      instructions: ["Describe the item by speaking or typing. Add a photo and a short product video.", "Check the listing facts and fill any missing details you know. Choose whether buyers can request changes.", "Review the listing and its media. Approve the listing when you are ready to publish.", "Your listing is visible in the shop. Download or share your promotion kit."],
+      sample: "Red cotton saree from Ilkal, Karnataka. ₹2,200 per saree. Minimum 10, 14 days. The contrasting border frames the red."
+    },
+    kn: {
+      name: "ಕನ್ನಡ", locale: "kn-IN", start: "ಕನ್ನಡದಲ್ಲಿ ಪ್ರಾರಂಭಿಸಿ",
+      instructions: ["ನಿಮ್ಮ ಉತ್ಪನ್ನದ ಬಗ್ಗೆ ಮಾತಾಡಿ ಅಥವಾ ಟೈಪ್ ಮಾಡಿ. ಒಂದು ಫೋಟೋ ಮತ್ತು ಚಿಕ್ಕ ವೀಡಿಯೊ ಸೇರಿಸಿ.", "ಉತ್ಪನ್ನದ ಮಾಹಿತಿಯನ್ನು ಪರಿಶೀಲಿಸಿ. ಗೊತ್ತಿರುವ ವಿವರಗಳನ್ನು ಸೇರಿಸಿ. ಗ್ರಾಹಕರು ಬದಲಾವಣೆ ಕೇಳಬಹುದೇ ಎಂದು ಆಯ್ಕೆ ಮಾಡಿ.", "ಉತ್ಪನ್ನದ ಮಾಹಿತಿ, ಫೋಟೋ ಮತ್ತು ವೀಡಿಯೊ ಪರಿಶೀಲಿಸಿ. ಸಿದ್ಧವಾದಾಗ ಪ್ರಕಟಿಸಿ.", "ನಿಮ್ಮ ಉತ್ಪನ್ನ ಈಗ ಅಂಗಡಿಯಲ್ಲಿ ಕಾಣುತ್ತದೆ. ಪ್ರಚಾರದ ಸಾಮಗ್ರಿಗಳನ್ನು ಡೌನ್‌ಲೋಡ್ ಮಾಡಿ ಅಥವಾ ಹಂಚಿಕೊಳ್ಳಿ."],
+      sample: "ಇದು ಕೆಂಪು ಹತ್ತಿ ಸೀರೆ. ಕರ್ನಾಟಕದ ಇಳಕಲ್. ಬೆಲೆ 2200 ರೂಪಾಯಿ. ಕನಿಷ್ಠ 10. 14 ದಿನಗಳು. ಕೆಂಪು ಬಣ್ಣಕ್ಕೆ ಹೊಂದುವ ಅಂಚು ಇದೆ."
+    },
+    te: {
+      name: "తెలుగు", locale: "te-IN", start: "తెలుగులో ప్రారంభించండి",
+      instructions: ["మీ వస్తువు గురించి మాట్లాడండి లేదా టైప్ చేయండి. ఒక ఫోటో, చిన్న వీడియో జోడించండి.", "వివరాలు పరిశీలించి మీకు తెలిసిన సమాచారం జోడించండి. కొనుగోలుదారులు మార్పులు అడగవచ్చో ఎంచుకోండి.", "వివరాలు, ఫోటో, వీడియో చూడండి. సిద్ధమైన తర్వాత ప్రచురించండి.", "మీ వస్తువు ఇప్పుడు దుకాణంలో కనిపిస్తుంది. ప్రచార సామగ్రిని డౌన్‌లోడ్ చేయండి లేదా పంచుకోండి."],
+      sample: "ఇది ఎరుపు నూలు చీర. కర్ణాటకలోని ఇలకల్. 2200 రూపాయలు. కనీసం 10. 14 రోజులు. చీరకు బంగారు అంచు ఉంది."
+    }
+  };
+  const zones = ["body", "border", "pallu", "fabric", "weave", "length"];
+  const facts = {
+    fabric: "Fabric", colour: "Colour", region: "Craft region", price: "Unit price (₹)",
+    stock: "Retail stock", minQty: "Wholesale minimum", capacity: "Batch capacity", leadDays: "Lead time (days)"
+  };
+  const numericFacts = ["price", "stock", "minQty", "capacity", "leadDays"];
+  let draft = { step: -1, lang: "en", transcript: "", muted: false };
+  let recognition;
+  let activeSpeech;
+  let statusText = "";
+
+  function voiceStatus(message) {
+    statusText = message;
+    const status = $("#voice-status");
+    if (status) status.textContent = message;
+  }
+
+  function speak() {
+    if (draft.step < 0 || draft.muted) return;
+    const synth = window.speechSynthesis;
+    const language = languages[draft.lang];
+    if (!synth) return voiceStatus("Read-aloud is unavailable. Step instructions are shown above.");
+    const voice = synth.getVoices().find((entry) =>
+      entry.lang.toLowerCase().split(/[-_]/)[0] === draft.lang && (draft.lang === "en" || entry.localService));
+    if (!voice) return voiceStatus("This device has no matching voice available. Read the step instructions above.");
+    synth.cancel();
+    activeSpeech = new SpeechSynthesisUtterance(language.instructions[draft.step]);
+    activeSpeech.lang = language.locale;
+    activeSpeech.voice = voice;
+    activeSpeech.onerror = (event) => {
+      if (!["canceled", "interrupted"].includes(event.error)) voiceStatus("Read-aloud failed. The step instructions are shown above.");
+    };
+    voiceStatus("");
+    synth.speak(activeSpeech);
+  }
+
+  function stopRecognition() {
+    if (!recognition) return;
+    recognition.onend = recognition.onerror = recognition.onresult = null;
+    recognition.abort();
+    recognition = null;
+  }
+
+  function dictate() {
+    if (recognition) {
+      recognition.stop();
+      return;
+    }
+    const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!Recognition) return voiceStatus("Speech recognition is unavailable. Type or use the sample transcript.");
+    window.speechSynthesis?.cancel();
+    recognition = new Recognition();
+    recognition.lang = languages[draft.lang].locale;
+    const transcript = $("#transcript");
+    const original = transcript.value.trim();
+    const button = $("#dictate");
+    recognition.onresult = (event) => {
+      transcript.value = [original, event.results[0][0].transcript].filter(Boolean).join(" ");
+      draft.transcript = transcript.value;
+    };
+    recognition.onerror = () => voiceStatus("Microphone permission or speech recognition failed. Type or use the sample transcript.");
+    recognition.onend = () => {
+      recognition = null;
+      button.textContent = "Record description";
+      if (statusText.startsWith("Listening")) voiceStatus("Recording ended. You can edit the transcript.");
+    };
+    try {
+      recognition.start();
+      button.textContent = "Stop recording";
+      voiceStatus("Listening in " + languages[draft.lang].name + "…");
+    } catch {
+      stopRecognition();
+      voiceStatus("Could not start the microphone. Type or use the sample transcript.");
+    }
+  }
+
+  function chooseLanguage() {
+    main.insertAdjacentHTML("beforeend", `<section class="panel studio"><h2>Choose your speaking language</h2>
+      <div class="language-picks">${Object.entries(languages).map(([code, item]) => `<button data-language="${code}" lang="${code}">${item.start}</button>`).join("")}</div>
+      <p class="muted">Read-aloud uses a matching device voice when available. You can also type.</p></section>`);
+    for (const button of main.querySelectorAll("[data-language]")) button.onclick = () => {
+      draft.lang = button.dataset.language;
+      draft.step = 0;
+      render("new", true);
+    };
+  }
+
+  async function readFile(file, image) {
+    if (!file) return;
+    if (image ? !/^image\/(jpeg|png|webp)$/.test(file.type) : !/^video\/(mp4|webm|quicktime|ogg)$/.test(file.type)) {
+      throw new Error(image ? "Choose a JPG, PNG or WebP photo." : "Choose an MP4, WebM, MOV or Ogg product video.");
+    }
+    if (file.size > (image ? 2 : Store.databaseMode ? 12 : 1.2) * 1024 * 1024) {
+      throw new Error(image ? "Choose a photo under 2 MB." : "The clip is too large. Try a shorter clip or use the demo media.");
+    }
+    const data = await new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result);
+      reader.onerror = reject;
+      reader.readAsDataURL(file);
+    });
+    if (!image) {
+      const video = document.createElement("video");
+      video.preload = "metadata";
+      const playable = await new Promise((resolve) => {
+        const timeout = setTimeout(() => resolve(false), 4000);
+        const done = (success) => { clearTimeout(timeout); resolve(success); };
+        video.onloadedmetadata = () => done(video.videoWidth > 0);
+        video.onerror = () => done(false);
+        video.src = data;
+      });
+      video.removeAttribute("src");
+      video.load();
+      if (!playable) throw new Error("This browser could not play that clip. Try MP4 or WebM.");
+    }
+    return data;
+  }
+
+  function localFields(text) {
+    const result = AI.understandMaker(text);
+    const knownPlaces = [...new Set(Object.values(Store.state.weavers).map((weaver) => weaver.place).filter(Boolean))];
+    const region = knownPlaces.find((name) => text.toLowerCase().includes(name.toLowerCase())) ||
+        (/ಇಳಕಲ್|ఇలకల్/.test(text) ? "Ilkal, Karnataka" : text.includes("గద్వాల్") ? "Gadwal, Telangana" : "");
+    const garment = Store.catalogueTypes.includes(result.garment) ? result.garment : "";
+    const colour = result.colours[0] || "";
+    const normalized = AI.normalise(text);
+    const stock = normalized.match(/(?:retail stock|in stock|stock)\s*[:=]?\s*(\d+)/i)?.[1];
+    const capacity = normalized.match(/(?:batch capacity|per batch)\s*[:=]?\s*(\d+)/i)?.[1];
+    const story = text.split(/[.!?।]/).map((line) => line.trim()).find((line) =>
+      /^(?:I learned|I started|I chose|My mother|My father|We learned|ನಾನು ಕಲಿತ|నా అమ్మ)/i.test(line));
+    const fields = {
+      ...result, garment, colour, region,
+      price: /₹|\b(?:rupees|rs\b|price|inr)\b|ರೂಪಾಯಿ|రూపాయ/i.test(normalized) ? result.price : null,
+      stock: stock === undefined ? null : Number(stock),
+      capacity: capacity === undefined ? null : Number(capacity),
+      minQty: /\b(?:minimum|min\b|at least|moq)\b|ಕನಿಷ್ಠ|కనీసం/i.test(normalized) ? result.minQty : null,
+      story: story?.slice(0, 700) || ""
+    };
+    fields.title = garment ? localizedTitle(fields, draft.lang) : "";
+    for (const [code, name] of [["en", "english"], ["kn", "kannada"], ["te", "telugu"]]) {
+      fields[name] = garment ? localizedTitle(fields, code) + (fields.price ? " · " + rupees(fields.price) : "") : "";
+    }
+    return fields;
+  }
+
+  function localizedTitle(fields, language) {
+    return [
+      fields.colour && AI.word("colour", fields.colour, language),
+      fields.fabric && AI.word("fabric", fields.fabric, language),
+      AI.word("garment", fields.garment, language)
+    ].filter(Boolean).join(" ");
+  }
+
+  function describe() {
+    main.insertAdjacentHTML("beforeend", `<section class="panel studio"><h2>Describe your weave</h2>
+      <form id="describe-form" class="stack">
+        <div class="actions"><button id="dictate" type="button">Record description</button><button id="sample-text" class="quiet" type="button">Use sample transcript</button></div>
+        <small>Speech recognition uses your browser’s service and may send audio to that provider.</small>
+        <label>Editable transcript<textarea id="transcript" required maxlength="1800" rows="4" lang="${draft.lang}">${esc(draft.transcript)}</textarea></label>
+        <div class="form-grid">
+          <label>Product photo<input type="file" id="photo" accept="image/jpeg,image/png,image/webp"></label>
+          <label>Product video<input type="file" id="clip" accept="video/mp4,video/webm,video/quicktime,video/ogg"></label>
+          <label>Record clip on phone<input type="file" id="camera-clip" accept="video/*" capture="environment"></label>
+        </div>
+        <button type="button" id="sample-media" class="quiet">Attach demo photo and clip</button>
+        <p id="media-status" role="status">${draft.video ? (draft.video === sampleVideo ? "Demo media attached." : "Product video attached.") : "A playable product video is required."} ${draft.image ? "Photo attached." : ""}</p>
+        <small>Use fictional or demo-cleared media. Approved uploads become visible to all local demo roles.</small>
+        <label class="check"><input type="checkbox" id="agent-consent" ${draft.consent ? "checked" : ""}> Allow Lyzr to process this transcript. Use product details only.</label>
+        <button type="submit">Generate editable draft</button>
+        <p id="draft-status" role="status"></p>
+      </form></section>`);
+    const form = $("#describe-form");
+    let loading = 0;
+    const mediaVersions = { photo: 0, clip: 0 };
+    $("#dictate").onclick = dictate;
+    $("#transcript").oninput = (event) => { draft.transcript = event.target.value; };
+    $("#sample-text").onclick = () => { $("#transcript").value = draft.transcript = languages[draft.lang].sample; };
+    $("#sample-media").onclick = () => {
+      mediaVersions.photo++;
+      mediaVersions.clip++;
+      draft.image = { kind: "photo", src: "collection.jpg", crop: 0 };
+      draft.video = sampleVideo;
+      $("#media-status").textContent = "Demo photo and reference clip attached.";
+    };
+    for (const [selector, isPhoto] of [["#photo", true], ["#clip", false], ["#camera-clip", false]]) {
+      $(selector).onchange = async (event) => {
+        const file = event.target.files[0];
+        if (!file) return;
+        const key = isPhoto ? "photo" : "clip";
+        const version = ++mediaVersions[key];
+        loading++;
+        $("#media-status").textContent = "Checking media…";
+        try {
+          const data = await readFile(file, isPhoto);
+          if (version !== mediaVersions[key] || !form.isConnected) return;
+          if (isPhoto) draft.image = { kind: "upload", data };
+          else draft.video = data;
+          $("#media-status").textContent = (isPhoto ? "Photo" : "Playable product video") + " attached.";
+        } catch (error) {
+          if (form.isConnected && version === mediaVersions[key]) $("#media-status").textContent = error.message || "Could not read media.";
+        } finally { loading--; }
+      };
+    }
+    form.onsubmit = async (event) => {
+      event.preventDefault();
+      if (loading) return notice("Wait for the media check to finish.");
+      if (!draft.video) return notice("Attach a playable product video or the demo clip.");
+      stopRecognition();
+      draft.transcript = $("#transcript").value.trim();
+      if (!draft.transcript) return notice("Enter a product description first.");
+      if (Store.hasContact(draft.transcript)) return notice("Remove contact details from the product description.");
+      draft.consent = $("#agent-consent").checked;
+      const submit = form.querySelector("[type=submit]");
+      submit.disabled = true;
+      $("#draft-status").textContent = "Preparing your draft…";
+      const fallback = localFields(draft.transcript);
+      const response = draft.consent ? await draftAgent("listing", draft.transcript, draft.lang) : { mode: "demo", reason: "Local draft selected" };
+      if (!form.isConnected) return;
+      draft.fields = response.mode === "live"
+        ? { ...response.fields, garment: response.fields.garment || fallback.garment }
+        : fallback;
+      draft.source = response.mode === "live" ? "Live Lyzr draft" : "Demo · " + response.reason;
+      draft.step = 1;
+      render("new", true);
+    };
+  }
+
+  function edit() {
+    const d = draft.fields;
+    main.insertAdjacentHTML("beforeend", `<section class="panel studio"><h2>Check your listing</h2><p class="muted">${esc(draft.source)}. Empty facts will be shown as unknown.</p>
+      <form id="edit-form" class="stack">
+        <label>Listing title<input name="title" required maxlength="100" value="${esc(d.title)}"></label>
+        <div class="form-grid">
+          <label>Item<select name="garment" required><option value="">Choose an item</option>${Store.catalogueTypes.map((kind) => `<option value="${kind}" ${d.garment === kind ? "selected" : ""}>${label(kind)}</option>`).join("")}</select></label>
+          ${Object.entries(facts).map(([name, text]) => `<label>${text}<input name="${name}" ${numericFacts.includes(name) ? `type="number" min="${name === "stock" ? 0 : 1}" max="10000000"` : 'maxlength="100"'} placeholder="Unknown" value="${esc(d[name])}"></label>`).join("")}
+        </div>
+        <label>Artisan story (optional)<textarea rows="3" name="story" maxlength="700" placeholder="Add your own words or leave blank">${esc(d.story)}</textarea></label>
+        <details><summary>Review translations</summary><div class="stack">
+          <small>Check these drafts against any changes you made to the listing facts.</small>
+          ${["english", "kannada", "telugu"].map((name, i) => `<label>${label(name)}<textarea name="${name}" rows="2" maxlength="700" lang="${["en", "kn", "te"][i]}">${esc(d[name])}</textarea></label>`).join("")}
+        </div></details>
+        <label class="check"><input type="checkbox" name="allow" ${draft.allow ? "checked" : ""}> Allow customization</label>
+        <fieldset id="limits" ${draft.allow ? "" : "hidden"}><legend>Allowed options</legend>
+          <p class="muted">Separate options with commas. For body, border and pallu, use colour names such as gold, maroon or indigo.</p>
+          <div class="form-grid">${zones.map((zone) => `<label>${label(zone)}<input name="option-${zone}" maxlength="140" value="${esc(draft.options?.[zone]?.join(", "))}"></label>`).join("")}</div>
+        </fieldset>
+        <div class="actions"><button type="submit">Review complete draft</button><button class="quiet" type="button" id="back">Back to description</button></div>
+      </form></section>`);
+    const form = $("#edit-form");
+    form.elements.allow.onchange = () => { $("#limits").hidden = !form.elements.allow.checked; };
+    const capture = () => {
+      const data = formValues(form);
+      for (const key of ["title", "garment", ...Object.keys(facts), "story", "english", "kannada", "telugu"]) {
+        d[key] = numericFacts.includes(key) ? number(data[key]) : data[key].trim();
+      }
+      draft.allow = Boolean(data.allow);
+      draft.options = Object.fromEntries(zones.map((zone) => [zone, [...new Set(data["option-" + zone].split(",").map((value) => value.trim().toLowerCase()).filter(Boolean))].slice(0, 8)]).filter(([, values]) => values.length));
+    };
+    $("#back").onclick = () => { capture(); draft.step = 0; render("new", true); };
+    form.onsubmit = (event) => {
+      event.preventDefault();
+      capture();
+      if ([...Object.values(d), ...Object.values(draft.options).flat()].some(Store.hasContact)) return notice("Remove contact details before continuing.");
+      if (draft.allow && !Object.keys(draft.options).length) return notice("Add at least one allowed option.");
+      if (draft.allow && ["body", "border", "pallu"].some((zone) => draft.options[zone]?.some((value) => !Jury.swatchColour(value)))) {
+        return notice("Use colour names such as gold, maroon or indigo for swatch options.");
+      }
+      draft.step = 2;
+      render("new", true);
+    };
+  }
+
+  function listing() {
+    const d = draft.fields;
+    return {
+      id: draft.id ||= Store.uid("l_"), weaverId: "w_sharada", brand: "Sharada Handlooms",
+      title: d.title, garment: d.garment, fabric: d.fabric, colours: d.colour ? [d.colour.toLowerCase()] : [],
+      region: d.region, price: d.price, stock: d.stock, minQty: d.minQty, leadDays: d.leadDays, capacity: d.capacity,
+      story: d.story, translations: { English: d.english, Kannada: d.kannada, Telugu: d.telugu },
+      options: draft.allow ? draft.options : {}, image: draft.image, video: draft.video, sample: draft.video === sampleVideo,
+      createdAt: Date.now(), published: true, styles: [], stats: { views: {}, samples: 0, trials: 0 }
+    };
+  }
+
+  function review() {
+    const l = listing();
+    const d = draft.fields;
+    main.insertAdjacentHTML("beforeend", `<section class="panel studio"><h2>Approve your listing</h2>
+      <div class="detail-grid">${media(l)}<div>
+        <h3>${esc(l.title)}</h3><p>${label(l.garment)}</p>
+        <dl class="facts">${Object.entries(facts).map(([key, name]) => `<div><dt>${esc(name)}</dt><dd>${esc(d[key] ?? "Unknown") || "Unknown"}</dd></div>`).join("")}</dl>
+        <p>${d.story ? esc(d.story) : "No artisan story included."}</p>
+        <details><summary>Translations</summary>${Object.entries(l.translations).map(([key, value]) => `<p><strong>${key}</strong> ${esc(value) || "Omitted"}</p>`).join("")}</details>
+        <p>${draft.allow ? Object.entries(l.options).map(([key, value]) => esc(label(key) + " · " + value.join(", "))).join("<br>") : "Customization off"}</p>
+      </div></div>
+      <details><summary>Preview promotion kit</summary>
+        <div class="detail-grid"><canvas id="poster" role="img" aria-label="Draft promotion poster"></canvas>
+          <div><h3>Caption</h3><p>${esc(captionFor(l))}</p><h3>Reel storyboard</h3><p>${esc(storyboardFor(l))}</p></div>
+        </div>
+      </details>
+      <form id="approval" class="stack">
+        <label class="check"><input type="checkbox" required> I approve these details and the media for the demo marketplace.</label>
+        <div class="actions"><button type="submit">Approve &amp; publish</button><button class="quiet" type="button" id="back">Edit details</button></div>
+      </form></section>`);
+    void makePoster($("#poster"), l);
+    $("#back").onclick = () => { draft.step = 1; render("new", true); };
+    $("#approval").onsubmit = (event) => {
+      event.preventDefault();
+      if (!JuryRules.hasProductVideo(l) || !Store.publish({ ...l, approvedAt: Date.now() })) {
+        return notice("Could not publish. Check media and available storage.");
+      }
+      draft.published = l;
+      draft.step = 3;
+      render("new", true);
+    };
+  }
+
+  function download(blob, filename) {
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(blob);
+    link.download = filename;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 10000);
+  }
+
+  async function makePoster(canvas, l) {
+    const picture = l.image ? await Art.loadDrawable(l) : null;
+    const ctx = canvas.getContext("2d");
+    canvas.width = 540;
+    canvas.height = 960;
+    ctx.fillStyle = "#f7f0e0";
+    ctx.fillRect(0, 0, 540, 960);
+    ctx.fillStyle = "#252744";
+    ctx.fillRect(0, 0, 540, 130);
+    ctx.fillStyle = "#fff9eb";
+    ctx.font = "26px Georgia, serif";
+    ctx.fillText(l.brand, 28, 75, 480);
+    if (picture) Art.drawCover(ctx, picture, 28, 150, 484, 510);
+    ctx.fillStyle = "#252744";
+    ctx.font = "36px Georgia, serif";
+    ctx.fillText(l.title, 28, 730, 484);
+    ctx.font = "21px system-ui";
+    ctx.fillText([l.fabric, l.region].filter(Boolean).join(" · "), 28, 785, 484);
+    ctx.fillText(l.price == null ? "Ask the weaver for price" : rupees(l.price), 28, 845, 484);
+    if (l.sample || !picture || l.image?.kind === "svg") ctx.fillText("LoomBloom prototype · demo", 28, 920, 484);
+    return new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
+  }
+
+  function captionFor(l) {
+    return [l.title, l.brand, l.region, l.price == null ? "Ask for price" : rupees(l.price), l.sample ? "Demo listing" : ""].filter(Boolean).join(" · ");
+  }
+
+  function storyboardFor(l) {
+    const source = l.image ? "Open with the supplied photo or first seconds of the product clip." : "Open with the first seconds of the product clip.";
+    return "1. " + source + "\n2. Show visible fabric details from the same clip.\n3. End on the listing title and approved price, or invite the buyer to ask the weaver.";
+  }
+
+  async function kit() {
+    const l = draft.published;
+    const defaultCaption = captionFor(l);
+    const defaultStoryboard = storyboardFor(l);
+    main.insertAdjacentHTML("beforeend", `<section class="panel studio"><h2>Published to the marketplace</h2><p>${esc(l.title)} is available in the Customer Shop and Boutique Desk.</p>
+      <h3>Promotion kit</h3><p class="muted">Share the poster through your device, or download it for Instagram Stories or WhatsApp Status.</p>
+      <div class="detail-grid"><canvas id="poster" role="img" aria-label="Promotion poster preview"></canvas>
+        <div class="stack"><label>Caption<textarea id="caption" rows="4">${esc(defaultCaption)}</textarea></label>
+        <label>Reel storyboard<textarea id="storyboard" rows="6">${esc(defaultStoryboard)}</textarea></label>
+        <span id="kit-status" role="status">Demo · local promotion kit</span>
+        <div class="actions"><button id="save-poster" disabled>Download poster</button><button class="quiet" id="save-copy">Download caption and storyboard</button><button class="quiet" id="share-kit" disabled>Share kit</button></div></div>
+      </div></section>`);
+    const canvas = $("#poster");
+    const save = $("#save-poster");
+    const share = $("#share-kit");
+    const caption = $("#caption");
+    const storyboard = $("#storyboard");
+    $("#save-copy").onclick = () => download(new Blob([caption.value, "\n\nStoryboard\n", storyboard.value], { type: "text/plain" }), "loombloom-promotion.txt");
+    const posterTask = makePoster(canvas, l);
+    if (draft.consent) {
+      const approved = JSON.stringify({ title: l.title, fabric: l.fabric, region: l.region, price: l.price, sample: l.sample });
+      draftAgent("campaign", approved, draft.lang).then((response) => {
+        if (!canvas.isConnected) return;
+        if (response.mode === "live") {
+          if (caption.value === defaultCaption && response.fields.caption) caption.value = response.fields.caption;
+          if (storyboard.value === defaultStoryboard && response.fields.storyboard) storyboard.value = response.fields.storyboard;
+          $("#kit-status").textContent = "Live Lyzr · editable campaign copy";
+        } else $("#kit-status").textContent = "Demo · " + response.reason;
+      });
+    }
+    const blob = await posterTask;
+    if (!blob || !canvas.isConnected) return;
+    save.disabled = share.disabled = false;
+    save.onclick = () => download(blob, "loombloom-story.png");
+    share.onclick = async () => {
+      const file = new File([blob], "loombloom-story.png", { type: "image/png" });
+      if (!navigator.canShare?.({ files: [file] })) {
+        download(blob, file.name);
+        return notice("Poster downloaded. Add it to Stories or Status in your app.");
+      }
+      try { await navigator.share({ files: [file], text: caption.value }); }
+      catch (error) {
+        if (error.name !== "AbortError") {
+          download(blob, file.name);
+          notice("Sharing was unavailable. The poster was downloaded.");
+        }
+      }
+    };
+  }
+
+  function render(tab = "new", narrate = false) {
+    const active = tab === "inbox" ? "inbox" : "new";
+    Jury.onLeave(() => { stopRecognition(); window.speechSynthesis?.cancel(); });
+    main.innerHTML = title("Weaver Studio", "Bring your weave to market", "List as Sharada Handlooms and handle requests for the demo weavers.")
+      + `<nav class="tabs" aria-label="Weaver Studio"><a href="#weaver/new" ${active === "new" ? 'aria-current="page"' : ""}>Listing Studio</a><a href="#weaver/inbox" ${active === "inbox" ? 'aria-current="page"' : ""}>Requests</a></nav>`;
+    if (active === "inbox") return Jury.renderRequests("weaver");
+    if (draft.step < 0) return chooseLanguage();
+    const lang = languages[draft.lang];
+    main.insertAdjacentHTML("beforeend", `<section class="step-guide" aria-label="Listing progress">
+        <ol>${["Describe", "Edit", "Review", "Publish"].map((step, index) => `<li ${index === draft.step ? 'aria-current="step"' : ""}>${step}</li>`).join("")}</ol>
+        <p lang="${draft.lang}">${lang.instructions[draft.step]}</p>
+        <div class="actions"><button class="quiet" id="replay">Replay</button><button class="quiet" id="mute">${draft.muted ? "Unmute" : "Mute"}</button><button class="quiet" id="change-language">${draft.step === 3 ? "New listing" : "Change language"}</button></div>
+        <p id="voice-status" class="muted" role="status"></p>
+      </section>`);
+    $("#replay").onclick = () => { draft.muted = false; $("#mute").textContent = "Mute"; speak(); };
+    $("#mute").onclick = () => {
+      draft.muted = !draft.muted;
+      $("#mute").textContent = draft.muted ? "Unmute" : "Mute";
+      if (draft.muted) window.speechSynthesis?.cancel(); else speak();
+    };
+    $("#change-language").onclick = () => {
+      stopRecognition();
+      window.speechSynthesis?.cancel();
+      draft = draft.step === 3 ? { step: -1, lang: "en", transcript: "", muted: false } : { ...draft, step: -1, muted: false };
+      render("new");
+    };
+    [describe, edit, review, kit][draft.step]();
+    if (narrate || draft.step >= 0) speak();
+  }
+
+  Jury.renderers.weaver = render;
+})();

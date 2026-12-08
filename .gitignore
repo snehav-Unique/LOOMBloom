@@ -1,0 +1,5 @@
+.loom-data/
+.env
+.env.*
+!.env.example
+/skills/loombloom-sqlite/SKILL.md

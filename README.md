@@ -1,64 +1,38 @@
-# Loom & Bloom
+﻿# LoomBloom
 
-**Live demo: https://loom-and-bloom-syuu.netlify.app**
+LoomBloom is a Tech4Bharat / GAVS marketplace prototype for buying sarees and dress materials directly from weavers. The three fixed demo roles share synthetic listings, requests and orders in one local SQLite database.
 
-A handloom marketplace that links weavers directly with shops and buyers.
+## Run locally
 
-- **Weavers** start with just a brand name. They photograph a real piece and describe it by voice in their own language. **LoomVoice** turns that into a poster, a video ad, a WhatsApp caption, a pitch for shops and a product page. The weaver approves everything before it is published under their name.
-- **Buyers** (shops, wholesalers or single-piece buyers) describe what they want in any language, or show a reference photo, and get ranked matches. They can request a sample, order a small paid trial batch, contact the weaver, ask for changes, or sketch ideas on see-through layers over the weaver's photo.
-
-## Run it
-
-No build step and no dependencies. Serve the folder over HTTP:
+From the repository root with **Node.js 24**:
 
 ```sh
-python -m http.server 8000
-# then open http://localhost:8000
+node server.mjs
 ```
 
-Use **Chrome or Edge** for voice input (Web Speech API). Opening `index.html` straight from disk mostly works, but downloading the poster or video needs a local server, because browsers block exporting canvas pixels on `file://` pages.
+Open **http://localhost:8020** in Chrome or Edge. There is no install or build step. The server listens on loopback. The default database is `.loom-data/jury.sqlite`. Use `PORT` to override the port and `LOOM_DATABASE` to point at a separate file for a clean rehearsal. The previous SQLite database is still available at `.loom-data/marketplace.sqlite`.
 
-## 3-minute demo
+- **Weaver Studio** publishes demo listings as Sharada Handlooms. Its inbox represents the demo weavers, including the Gadwal portfolio.
+- **Customer Shop** filters by item, region, colour, fabric and budget. The red Ilkal saree supports customization. The blue Gadwal saree has customization locked. Use Requests & Orders to accept quotes, pay in the demo, and confirm demo receipt.
+- **Boutique Desk** extracts editable sourcing requirements. Use the built-in blue cotton example for an eligible Gadwal listing and alternatives that miss budget, capacity or delivery. Open the portfolio to see past work, shortlist, or request a sample or wholesale quote.
 
-1. **Splash and entry.** A white screen with a working loom and a spinning charkha plays for 2 seconds. Then pick a language (7 UI languages) and choose a role.
-2. **Buyer.** Choose *I'm buying*, then use any name.
-   - Search `blue and black combination desi saree`. The *We understood* chips show garment, fabric, colours, style, budget, quantity and deadline. Remove any chip to re-rank.
-   - Try a Hindi or Kannada example chip, then switch *Show everything in* to Tamil. Listings are rewritten in the buyer's language (*Auto-translated from …* → *Show original*).
-   - Use *Show a photo* to upload any image. Its colours are read and matched.
-   - Open a listing, then choose *Try ideas on the photo*. Colour mood, border band, motifs, lighting and numbered pins are separate layers. *Hold to see original*, then *Send idea to weaver*.
-   - Use *Save this request*. New matching collections appear in **For you**.
-3. **Weaver.** Sign out, choose *I weave*, type `Sharada Handlooms` and pick ಕನ್ನಡ. This demo account already has a sample request, a change request and a paid trial.
-   - **New collection**: pick a demo photo, then choose *Use a sample voice note* (or press the mic and speak). Next, tap-to-fix the design card and set the price, trial batch, minimum order and days. Then see your poster, video ad, WhatsApp, shop pitch and product page; every text has a 🔊 listen button. Finally, *Approve & publish* gives a trackable link and WhatsApp share.
-   - **Messages**: requests appear as icons and translated chips. *Accept* or reply by voice.
-   - **Results**: views by source (search, *For you* feed, shared link), then samples (interest), then paid trials (real demand).
+Use demo-cleared product media and anonymous text. Approved listings, attached media, and request history are accessible to anyone using these local demo roles. Browser-only use has local persistence subject to browser storage limits and a seeded portfolio example when server matching is unavailable.
 
-*Reset demo data* is at the bottom of the entry page.
+## Optional Lyzr setup
 
-### Branding assistant
+Copy `.env.example` to a local `.env` and configure an authorized Agent Studio API key and listing agent ID. Add the Campaign, Sourcing and Style IDs only if those agents are configured. Start with `node --env-file=.env server.mjs`. The sample environment file has placeholders. Credentials stay in Node. The server requests documented Agent Chat inference v3, validates structured responses and falls back to local drafts on missing configuration, timeouts or invalid output. Consent controls cover transcript and sourcing requests. Campaign sends approved listing facts after publication. Style sends the selected occasion and allowed catalogue colours. [Lyzr Agent API](https://docs.lyzr.ai/agent-lab/manageragent/api) · [Chat request and response](https://docs.lyzr.ai/agent-lab/agents/api/MultimodalChat)
 
-Sign in as a weaver and open **Brand**. Describe your brand in English to get a suggested style, or select a template yourself. Each template includes a palette, poster and video end-card previews, photo direction, a short storyboard, and caption guidance. Select one of your collections to preview its photo and export a PNG poster or WebM video. Saving a style applies it to future downloads from your ad kits in this browser.
+| Status | Capability |
+| --- | --- |
+| Live locally | Approval-gated publication with playable media, SQLite persistence, server-side boutique matching, versioned specifications and quotes, poster PNG and caption/storyboard downloads, and device share where supported. |
+| Device-dependent | Browser dictation, read-aloud with a matching device voice, and the optional local camera overlay. Text instructions, sample transcripts and the mannequin remain available. Browser speech recognition may use the browser provider’s service. |
+| Simulated | Synthetic roles and catalogue, reference clip made from an existing still, role-switched order chat, illustrative 3D colours and drape, checkout, dispatch, receipt, reviews and internet call rehearsal. The reel deliverable is a storyboard. |
+| Blocked for live use | Lyzr inference needs authorized credentials and agent IDs. Private multi-user messaging and calls need authenticated participant access, media authorization and WebRTC signaling. Real commerce and any automated social publication are outside the local demo. |
 
-The vibe matcher scores words from a small set of handloom briefs labeled for this project. The public [USWDS colour tokens](https://designsystem.digital.gov/design-tokens/color/system-tokens/) and [Tailwind theme](https://github.com/tailwindlabs/tailwindcss/blob/main/packages/tailwindcss/theme.css) informed the palette tokens and their roles. Recommendation, preview, and export run in the browser.
+## 90-second judge script
 
-## How it's built
+1. **0–25 seconds.** Open Weaver Studio and start in **ಕನ್ನಡ**. Try dictation or tap **Use sample transcript**, attach demo media, and generate the editable listing. Show the written guidance if no Kannada voice is installed. Review the photo and playable clip, optionally add a story, and approve publication.
+2. **25–58 seconds.** In Customer Shop, filter for **Karnataka** and open the red Ilkal listing. Open the weaver story, change the border swatch and rotate the mannequin. Send the spec. In Weaver → Requests, respond with ₹2,600 and 12 days. Switch to Customer → Requests & Orders to accept and complete demo checkout.
+3. **58–90 seconds.** In Boutique Desk tap **Use example** and **Find eligible weavers**. Show the differences on the alternatives and open the Gadwal portfolio. Request a sample and show the request in the Weaver inbox. If there is time, mark the customer order as demo dispatched.
 
-| File | What it does |
-|---|---|
-| `js/i18n.js`, `js/i18n-more.js` | UI strings in English, हिन्दी, ಕನ್ನಡ, தமிழ், తెలుగు, বাংলা, मराठी. Voice input also supports മലയാളം, ગુજરાતી, ਪੰਜਾਬੀ, ଓଡ଼ିଆ, অসমীয়া, اردو. |
-| `js/lexicon.js` | Multilingual textile vocabulary (garments, fabrics, colours, weaves, occasions, units, festival dates). Used both to *understand* and to *write*. |
-| `js/ai.js` | The on-device AI engine: request parsing (native-script digits, ₹/k/lakh, "50 pcs in 3 weeks", festival deadlines), weaver-note parsing (price, days, monthly capacity), CIELAB colour matching, explained ranking, photo palette reading, multilingual drafting. |
-| `js/art.js` | Procedural handloom art for demo listings, the 1080×1350 poster, and the 9-second video ad (exported as WebM via `MediaRecorder`). |
-| `js/store.js` | Demo data in `localStorage`, so both portals talk to each other in one browser. It also holds the trust score, built from activity rather than a portfolio. |
-| `js/app.js` | Router and all screens. |
-
-### What's real and what's simulated
-
-- **Real:** speech-to-text (browser Web Speech API, in the chosen Indian language), read-aloud (speech synthesis, where the device has that voice), photo colour extraction, ranking, poster and video generation, the layer studio, and view, sample and trial tracking.
-- **Rule-based, not an LLM:** extraction and drafting use the vocabulary tables and templates. "Auto-translation" regenerates each listing in the reader's language from its structured design card. The weaver's own words are always kept and shown as the original. Free-text notes between buyer and weaver are not machine-translated yet.
-- **Demo only:** accounts (no verification; GSTIN is not checked), payments (no money moves), and storage (one browser). A shared link only opens on the same browser until there is a backend.
-
-### Going to production
-
-Replace `Store` with an API (accounts, listings, messages, analytics) and put a hosted language model behind `AI.understand`, `AI.understandMaker` and `AI.draft`. They have the same signatures, so the screens don't change. Add server-side speech recognition for languages and browsers the Web Speech API doesn't cover, and a real payment gateway for trial orders.
-
-Translations were written for this prototype. Have native speakers review them before launch.
+Run the regression tests with `node --test`. The browser smoke pass used Chrome at desktop and a 390 px viewport. The speech-unavailable and camera-denied branches were exercised through browser overrides.

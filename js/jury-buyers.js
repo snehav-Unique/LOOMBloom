@@ -1,0 +1,471 @@
+(() => {
+  const { $, main, body, esc, label, rupees, title, notice, image, media, region, number, formValues, open, post, draftAgent } = Jury;
+  const statuses = { requested: "Awaiting weaver", clarifying: "Clarification requested", quoted: "Quote ready", declined: "Declined", accepted: "Accepted · awaiting demo payment", paid: "Demo paid", dispatched: "Demo dispatched", completed: "Completed" };
+  const types = { custom: "Customization", standard: "Standard order", sample: "Sample request", wholesale: "Wholesale quote" };
+  const fields = { garment: "Item", region: "Region", fabric: "Fabric", colour: "Colour", quantity: "Quantity", budget: "Max ₹ per unit", deadline: "Needed by" };
+  const normalize = (text) => String(text || "").trim().toLowerCase();
+  let customerFilters = {};
+  let boutiqueBrief = "";
+  let boutiqueFilters = {};
+  let boutiqueMatches;
+  let shortlist = new Set();
+  try { shortlist = new Set(JSON.parse(localStorage.getItem("loombloom.shortlist") || "[]")); } catch {}
+
+  function controls(filters, keys) {
+    return keys.map((key) => {
+      const value = filters[key] ?? "";
+      if (key === "garment") return `<label>${fields[key]}<select name="${key}"><option value="">Any item</option>
+        ${Store.catalogueTypes.map((kind) => `<option value="${kind}" ${value === kind ? "selected" : ""}>${label(kind)}</option>`).join("")}</select></label>`;
+      return `<label>${fields[key]}<input name="${key}" value="${esc(value)}" ${key === "deadline"
+        ? 'type="date"' : ["quantity", "budget"].includes(key) ? 'type="number" min="1" max="10000000"' : 'maxlength="100"'}></label>`;
+    }).join("");
+  }
+
+  function readFilters(form) {
+    const filters = formValues(form);
+    for (const key of ["budget", "quantity"]) if (Object.hasOwn(filters, key)) filters[key] = number(filters[key]);
+    for (const key of ["region", "colour", "fabric"]) if (Object.hasOwn(filters, key)) filters[key] = filters[key].trim();
+    return filters;
+  }
+
+  function customerDifferences(l, f) {
+    const differences = [];
+    if (f.garment && l.garment !== f.garment) differences.push("Different item");
+    if (f.region && !normalize(region(l)).includes(normalize(f.region))) differences.push(region(l) ? "Different region" : "Region unknown");
+    if (f.fabric && normalize(l.fabric) !== normalize(f.fabric)) differences.push(l.fabric ? "Different fabric" : "Fabric unknown");
+    if (f.colour && !l.colours?.some((colour) => normalize(colour) === normalize(f.colour))) differences.push("Different colour");
+    if (f.budget && (l.price == null || l.price > f.budget)) differences.push(l.price == null ? "Price unknown" : "Over budget");
+    return differences;
+  }
+
+  function productCard(l, differences, role) {
+    return `<article class="product"><button class="card-image" data-product="${esc(l.id)}" aria-label="View ${esc(l.title)}">${image(l)}</button>
+      <div class="product-copy"><p class="eyebrow">${esc(region(l) || "Region unknown")}</p>
+        <h3><button class="text-button" data-product="${esc(l.id)}">${esc(l.title)}</button></h3>
+        <p>${esc(l.brand)} · ${esc(label(l.fabric))}</p><div class="product-price"><strong>${esc(rupees(l.price))}</strong>
+        ${role === "customer" && Object.keys(Store.options(l)).length ? '<span class="tag">Customizable</span>' : ""}
+        ${role === "boutique" ? `<span>${esc(l.capacity ?? "Unknown")} batch capacity</span>` : ""}</div>
+        ${differences.length ? `<p class="differences">${esc(differences.join(" · "))}</p>` : ""}</div></article>`;
+  }
+
+  function bindProducts(root, role) {
+    for (const button of root.querySelectorAll("[data-product]")) button.onclick = () => {
+      Store.refresh();
+      const listing = Store.published().find((item) => item.id === button.dataset.product);
+      if (listing) (role === "customer" ? showProduct : showPortfolio)(listing);
+      else notice("This listing is unavailable.");
+    };
+  }
+
+  function tabs(role, active, items) {
+    return `<nav class="tabs" aria-label="${label(role)} sections">${Object.entries(items).map(([key, text]) =>
+      `<a href="#${role}/${key}" ${key === active ? 'aria-current="page"' : ""}>${text}</a>`).join("")}</nav>`;
+  }
+
+  function customer(tab = "shop") {
+    main.innerHTML = title("Customer Shop", "Find your next weave", "Shop sarees and dress materials from the people who made them.")
+      + tabs("customer", tab, { shop: "Collection", orders: "Requests &amp; orders" });
+    if (tab === "orders") return renderRequests("customer");
+    const openFilters = !matchMedia("(max-width: 560px)").matches;
+    main.insertAdjacentHTML("beforeend", `<details class="shop-filters" ${openFilters ? "open" : ""}><summary id="filter-summary">Filter the collection</summary><form id="shop-filters" class="panel filter-panel">
+      <div class="form-grid filters">${controls(customerFilters, ["garment", "region", "fabric", "colour", "budget"])}</div>
+      <div class="actions"><button>Find weaves</button><button id="style" class="quiet" type="button">Help me choose</button><button id="clear-shop" class="quiet" type="button">Clear filters</button></div>
+    </form></details><div id="shop-results"></div>`);
+    $("#shop-filters").onsubmit = (event) => {
+      event.preventDefault();
+      customerFilters = readFilters(event.currentTarget);
+      customerResults();
+      if (!openFilters) $(".shop-filters").open = false;
+    };
+    $("#style").onclick = stylist;
+    $("#clear-shop").onclick = () => { customerFilters = {}; customer(tab); };
+    customerResults();
+  }
+
+  function customerResults() {
+    const results = Store.published().map((l) => ({ l, differences: customerDifferences(l, customerFilters) }));
+    const exact = results.filter((item) => !item.differences.length);
+    const alternatives = results.filter((item) => item.differences.length).sort((a, b) => a.differences.length - b.differences.length);
+    const root = $("#shop-results");
+    const active = Object.values(customerFilters).filter(Boolean).length;
+    $("#filter-summary").textContent = active ? `Filter the collection · ${active} active` : "Filter the collection";
+    const cards = (list) => list.map(({ l, differences }) => productCard(l, differences, "customer")).join("");
+    root.innerHTML = `<section class="results"><h2>${Object.values(customerFilters).some(Boolean) ? "Exact matches" : "The collection"}</h2>
+      ${exact.length ? `<div class="product-grid">${cards(exact)}</div>` : '<p class="empty">No item meets every filter. Adjust the filters or inspect the alternatives below.</p>'}
+      ${alternatives.length ? `<h2>Alternatives</h2><div class="product-grid">${cards(alternatives.slice(0, 4))}</div>` : ""}</section>`;
+    bindProducts(root, "customer");
+  }
+
+  function stylist() {
+    open(`<h2>Find a style you like</h2><form id="style-form" class="stack">
+      <label>Occasion<select name="occasion" required><option value="">Choose occasion</option><option value="daily">Everyday</option><option value="festive">Festive</option><option value="wedding">Wedding</option><option value="party">Party</option></select></label>
+      <label>Preferred colour<input name="colour" required maxlength="35" placeholder="e.g. blue"></label>
+      <label class="check"><input type="checkbox" name="agent"> Ask Lyzr for a palette from the matching catalogue colours</label>
+      <button>Suggest options</button></form><div id="style-results" aria-live="polite"></div>`);
+    $("#style-form").onsubmit = async (event) => {
+      event.preventDefault();
+      const values = formValues(event.currentTarget);
+      const root = $("#style-results");
+      const candidates = Store.published().filter((item) => !customerDifferences(item, { ...customerFilters, colour: values.colour }).length)
+        .sort((a, b) => Number(b.occasion === values.occasion) - Number(a.occasion === values.occasion)).slice(0, 3);
+      root.innerHTML = candidates.length ? `<p>Matching your colour and active filters. Occasion matches appear first.</p>
+        <ul>${candidates.map((item) => `<li><button class="text-button" data-product="${esc(item.id)}">${esc(item.title)}</button> · ${item.occasion === values.occasion ? "Occasion match" : "Colour match"}</li>`).join("")}</ul><p id="palette-source">Demo · catalogue rules</p>`
+        : "<p>No listing fits that colour and your active filters.</p>";
+      bindProducts(root, "customer");
+      if (!values.agent || !candidates.length) return;
+      const palettes = [...new Set(candidates.flatMap((item) => item.colours))];
+      const response = await draftAgent("style", JSON.stringify({ occasion: values.occasion, colours: palettes }));
+      if (!root.isConnected) return;
+      const palette = normalize(response.fields?.palette).split(",").map((value) => value.trim()).filter(Boolean);
+      if (response.mode === "live" && palette.length && palette.every((value) => palettes.includes(value))) {
+        $("#palette-source").textContent = "Live Lyzr palette · " + palette.join(", ");
+      }
+    };
+  }
+
+  function story(l) {
+    const entry = Store.stories(l.weaverId).find((item) => item.listingId === l.id);
+    if (!l.story && !entry) return "";
+    return `<details class="story"><summary>Read the weaver’s story</summary>
+      ${l.story ? `<p>${esc(l.story)}</p>` : `<h3>${esc(entry.title)}</h3>${entry.demo ? "<p class='media-note'>Sample artisan story</p>" : ""}
+        ${Store.storyChapters.map((key) => `<p>${esc(entry[key])}</p>`).join("")}`}</details>`;
+  }
+
+  function showProduct(l) {
+    const translations = Object.entries(l.translations || {}).filter(([, text]) => text);
+    open(`<div class="detail-grid">${media(l)}<div class="stack">
+      <div><p class="eyebrow">${esc(region(l) || "Region unknown")}</p><h2>${esc(l.title)}</h2><p>${esc(l.brand)} · ${esc(label(l.fabric))}</p></div>
+      <strong class="detail-price">${esc(rupees(l.price))}</strong>
+      <p>Stock ${esc(l.stock ?? "unknown")} · ${l.leadDays ? esc(l.leadDays) + " days lead time" : "Lead time unknown"}</p>${story(l)}
+      ${translations.length ? `<details><summary>Listing translations</summary>${translations.map(([key, value]) => `<p><strong>${esc(key)}</strong> ${esc(value)}</p>`).join("")}</details>` : ""}
+      <div class="actions">${l.price > 0 && l.stock !== 0 ? '<button id="standard">Order one · demo</button>' : ""}
+        ${Object.keys(Store.options(l)).length ? '<button id="customize" class="quiet">Customize</button>' : ""}
+        <button id="mirror" class="quiet">Mirror preview</button></div></div></div>`);
+    if ($("#standard")) $("#standard").onclick = () => {
+      Store.refresh();
+      const request = Store.recordRequest(Store.listing(l.id), "customer", "standard");
+      if (request) openRequest(request.id, "customer"); else notice("This item is unavailable for standard checkout.");
+    };
+    if ($("#customize")) $("#customize").onclick = () => showCustom(l);
+    $("#mirror").onclick = () => mirror(l);
+  }
+
+  function zoneColour(value, fallback) {
+    return Jury.swatchColour(value) || fallback;
+  }
+
+  function garment(spec = {}, turn = 0, kind = "saree") {
+    return `<div class="garment-stage" role="img" aria-label="${esc("Illustrative garment, " + Object.entries(spec).map(([key, value]) => key + " " + value).join(", "))}">
+      <div class="garment-model ${kind === "fabric" ? "fabric-model" : ""}" style="--turn:${Number(turn) || 0}deg;--cloth:${zoneColour(spec.body, "#612c40")};--border:${zoneColour(spec.border, "#b08340")};--pallu:${zoneColour(spec.pallu, "#8c343f")}">
+        ${["front", "back", "left", "right"].map((face) => `<div class="model-face ${face}">${kind === "fabric" ? "<i></i>" : '<i class="model-head"></i><i class="model-torso"></i><i class="model-skirt"></i><i class="model-pallu"></i>'}</div>`).join("")}
+      </div></div>`;
+  }
+
+  function showCustom(l, initial = {}) {
+    const options = Store.options(l);
+    if (!Object.keys(options).length) return notice("The weaver has not opened customization for this item.");
+    open(`<h2>Customize your weave</h2><div class="detail-grid">
+      <div><div id="garment"></div><label>Rotate garment<input id="rotation" type="range" min="-180" max="180" value="0"></label>
+      <p class="muted">${l.garment === "fabric" ? "Illustrative fabric preview." : "Illustrative 3D mannequin. Colours and drape will vary."} Fabric, weave and length preferences are sent to the weaver.</p></div>
+      <form id="spec-form" class="stack"><h3>${esc(l.title)}</h3>
+        ${Object.entries(options).map(([name, values]) => `<label>${esc(label(name))}<select name="${esc(name)}">${values.map((value) =>
+          `<option ${initial[name] === value ? "selected" : ""}>${esc(value)}</option>`).join("")}</select></label>
+          ${["body", "border", "pallu"].includes(name) ? `<div class="swatches" role="group" aria-label="${esc(label(name))} swatches">${values.map((value) =>
+            `<button type="button" class="quiet swatch" data-zone="${name}" data-value="${esc(value)}" style="--swatch:${zoneColour(value, "#888")}">${esc(label(value))}</button>`).join("")}</div>` : ""}`).join("")}
+        <label>Note for the weaver (optional)<textarea id="spec-note" maxlength="600" rows="2">${esc(initial.note)}</textarea></label>
+        <button>Send customization request</button><button type="button" class="quiet" id="spec-mirror">Mirror preview</button>
+      </form></div>`);
+    const form = $("#spec-form");
+    const swatches = [...form.querySelectorAll(".swatch")];
+    const preview = () => {
+      $("#garment").innerHTML = garment(formValues(form), $("#rotation").value, l.garment);
+      for (const button of swatches) button.setAttribute("aria-pressed", form.elements[button.dataset.zone].value === button.dataset.value);
+    };
+    for (const button of swatches) button.onclick = () => {
+      form.elements[button.dataset.zone].value = button.dataset.value;
+      preview();
+    };
+    form.oninput = preview;
+    $("#rotation").oninput = preview;
+    $("#spec-mirror").onclick = () => mirror(l, { ...formValues(form), note: $("#spec-note").value });
+    form.onsubmit = (event) => {
+      event.preventDefault();
+      Store.refresh();
+      const request = Store.recordRequest(Store.listing(l.id), "customer", "custom", {
+        spec: formValues(form), note: $("#spec-note").value
+      });
+      if (request) openRequest(request.id, "customer");
+      else notice("Could not send. Check that the weaver still allows these choices.");
+    };
+    preview();
+  }
+
+  function mirror(l, spec) {
+    let stream;
+    let active = true;
+    const stop = () => { stream?.getTracks().forEach((track) => track.stop()); stream = null; };
+    const colours = spec ? Object.fromEntries(Object.entries(spec).filter(([key]) => key !== "note")) : { body: l.colours?.[0], border: l.colours?.[1] };
+    open(`<h2>Mirror preview</h2><p>Illustrative mannequin. The camera stays on this device. This preview cannot measure size or show exact fit.</p>
+      <div class="mirror"><video muted autoplay playsinline hidden id="camera"></video>${garment(colours, 0, l.garment)}</div>
+      <p id="camera-status" role="status">Mannequin preview. Camera is off.</p>
+      <div class="actions"><button id="camera-on">Enable local camera</button><button class="quiet" id="camera-off" hidden>Turn camera off</button><button class="quiet" id="back-item">${spec ? "Back to customization" : "Back to product"}</button></div>`,
+    () => { active = false; stop(); });
+    const video = $("#camera");
+    const start = $("#camera-on");
+    const off = $("#camera-off");
+    const status = $("#camera-status");
+    start.onclick = async () => {
+      start.disabled = true;
+      status.textContent = "Requesting camera permission…";
+      try {
+        const result = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "user" }, audio: false });
+        if (!active || !Jury.modal.open) return result.getTracks().forEach((track) => track.stop());
+        stream = result;
+        video.srcObject = stream;
+        video.hidden = false;
+        off.hidden = false;
+        status.textContent = "Local camera active. The garment is an illustrative overlay.";
+      } catch {
+        if (!active) return;
+        status.textContent = "Camera access was denied or is unavailable. You can keep using the mannequin.";
+        start.disabled = false;
+      }
+    };
+    off.onclick = () => {
+      stop();
+      video.srcObject = null;
+      video.hidden = true;
+      off.hidden = true;
+      start.disabled = false;
+      status.textContent = "Mannequin preview. Camera is off.";
+    };
+    $("#back-item").onclick = () => spec ? showCustom(l, spec) : showProduct(l);
+  }
+
+  function localBrief(value) {
+    const text = value.replace(/\b(one|two|three|four|five|six)\s+(days?|weeks?)\b/gi, (_, word, unit) =>
+      ["one", "two", "three", "four", "five", "six"].indexOf(word.toLowerCase()) + 1 + " " + unit);
+    const parsed = AI.understand(text);
+    const places = Store.published().map(region).filter(Boolean).flatMap((place) => [place, ...place.split(",").map((part) => part.trim())]);
+    const match = places.sort((a, b) => b.length - a.length).find((place) => normalize(text).includes(normalize(place)));
+    const explicitRegion = value.match(/\b(?:from|region:)\s+([\p{L}][\p{L}\s-]{1,70}?)(?=\s+(?:under|up to|for|in \d|in three|in two|in one|by|with)\b|[,.]|$)/iu)?.[1]?.trim();
+    const explicitDate = text.match(/\b\d{4}-\d{2}-\d{2}\b/)?.[0];
+    const date = parsed.deadline;
+    const pad = (value) => String(value).padStart(2, "0");
+    const deadline = explicitDate || (date && !isNaN(date) ? [date.getFullYear(), pad(date.getMonth() + 1), pad(date.getDate())].join("-") : "");
+    const explicitQuantity = text.match(/^\s*(\d+)\b/)?.[1];
+    const explicitBudget = text.match(/(?:under|below|up to|max(?:imum)?)\s*₹?\s*([\d,]+)/i)?.[1];
+    return {
+      garment: /dress materials?/i.test(text) ? "fabric" : parsed.garment, region: match || explicitRegion || "",
+      fabric: parsed.fabric, colour: parsed.colours[0],
+      quantity: explicitQuantity ? Number(explicitQuantity) : parsed.quantity,
+      budget: explicitBudget ? Number(explicitBudget.replaceAll(",", "")) : parsed.budget, deadline
+    };
+  }
+
+  function boutique(tab = "sourcing") {
+    main.innerHTML = title("Boutique Desk", "Source directly from weavers", "Specify a batch, review past work, and request samples or wholesale terms.")
+      + tabs("boutique", tab, { sourcing: "Sourcing", shortlist: "Shortlist", requests: "Requests" });
+    if (tab === "requests") return renderRequests("boutique");
+    if (tab === "shortlist") {
+      const selected = Store.published().filter((item) => shortlist.has(item.id));
+      main.insertAdjacentHTML("beforeend", selected.length ? `<section class="results"><h2>Shortlisted weavers</h2><div class="product-grid">${selected.map((item) => productCard(item, [], "boutique")).join("")}</div></section>` : '<p class="empty">Open a portfolio to shortlist it.</p>');
+      bindProducts(main, "boutique");
+      return;
+    }
+    main.insertAdjacentHTML("beforeend", `<section class="panel sourcing-panel">
+      <form id="brief" class="stack"><label>Sourcing brief<textarea name="brief" required maxlength="1000" rows="2" placeholder="10 blue cotton sarees under ₹2,500 each, in three weeks.">${esc(boutiqueBrief)}</textarea></label>
+        <div class="actions"><button type="submit">Extract requirements</button><button type="button" class="quiet" id="brief-example">Use example</button></div>
+        <label class="check"><input type="checkbox" name="agent"> Allow Lyzr to process this sourcing brief</label>
+        <p id="brief-status" role="status"></p></form>
+      <form id="sourcing-form" class="stack"><h2>Confirm requirements</h2>
+        <div class="form-grid filters" id="requirements">${controls(boutiqueFilters, Object.keys(fields))}</div>
+        <button>Find eligible weavers</button>
+      </form></section><div id="sourcing-results" aria-live="polite"></div>`);
+    $("#brief-example").onclick = () => {
+      $("#brief").elements.brief.value = "10 blue cotton sarees under ₹2,500 each, in three weeks.";
+      $("#brief").requestSubmit();
+    };
+    $("#brief").onsubmit = async (event) => {
+      event.preventDefault();
+      const form = event.currentTarget;
+      const value = form.elements.brief.value.trim();
+      if (!value) return;
+      boutiqueBrief = value;
+      const local = localBrief(value);
+      $("#requirements").innerHTML = controls(local, Object.keys(fields));
+      $("#brief-status").textContent = "Demo · local extraction. Confirm every constraint before searching.";
+      if (!form.elements.agent.checked) return;
+      const original = JSON.stringify(readFilters($("#sourcing-form")));
+      $("#brief-status").textContent = "Checking the brief with Lyzr…";
+      const response = await draftAgent("sourcing", value);
+      if (!form.isConnected || form.elements.brief.value.trim() !== value || JSON.stringify(readFilters($("#sourcing-form"))) !== original) return;
+      if (response.mode === "live") {
+        const merged = Object.fromEntries(Object.keys(fields).map((key) => [key, local[key] || response.fields[key]]));
+        $("#requirements").innerHTML = controls(merged, Object.keys(fields));
+        $("#brief-status").textContent = "Live Lyzr · confirm each extracted requirement.";
+      } else $("#brief-status").textContent = "Demo · " + response.reason + ". Confirm each requirement.";
+    };
+    $("#sourcing-form").onsubmit = async (event) => {
+      event.preventDefault();
+      const form = event.currentTarget;
+      const root = $("#sourcing-results");
+      const submit = $("button", form);
+      const input = readFilters(form);
+      boutiqueFilters = input;
+      submit.disabled = true;
+      root.innerHTML = '<p class="empty">Checking availability, budget and delivery…</p>';
+      try {
+        const results = await post("/api/sourcing", input);
+        if (!root.isConnected) return;
+        boutiqueMatches = results;
+        sourcingResults();
+        root.scrollIntoView({ block: "start" });
+      } catch {
+        if (!root.isConnected) return;
+        boutiqueMatches = undefined;
+        root.innerHTML = '<p class="empty">Server matching is unavailable. The demo portfolio below is a seeded example.</p>';
+        const sample = Store.published().find((item) => item.id === "l_checks");
+        if (sample) {
+          root.insertAdjacentHTML("beforeend", `<div class="product-grid">${productCard(sample, ["Eligibility unverified"], "boutique")}</div>`);
+          bindProducts(root, "boutique");
+        }
+      } finally { submit.disabled = false; }
+    };
+    if (boutiqueMatches) sourcingResults();
+  }
+
+  function sourcingResults() {
+    const root = $("#sourcing-results");
+    const cards = (results) => results.map(({ id, differences }) => {
+      const l = Store.listing(id);
+      return l?.published ? productCard(l, differences, "boutique") : "";
+    }).join("");
+    const eligible = cards(boutiqueMatches.exact);
+    const alternatives = cards(boutiqueMatches.alternatives);
+    root.innerHTML = `<section class="results"><h2>Eligible listings</h2>${eligible ? `<div class="product-grid">${eligible}</div>` : '<p class="empty">No listing meets every confirmed requirement.</p>'}
+      ${alternatives ? `<h2>Alternatives</h2><div class="product-grid">${alternatives}</div>` : ""}</section>`;
+    bindProducts(root, "boutique");
+  }
+
+  function showPortfolio(l) {
+    const past = Store.published().filter((item) => item.weaverId === l.weaverId && item.id !== l.id);
+    const reviews = Store.state.messages.filter((r) => r.weaverId === l.weaverId && r.status === "completed" && r.review && Array.isArray(r.thread));
+    open(`<p class="eyebrow">${esc(region(l) || "Region unknown")}</p><h2>${esc(l.brand)}</h2>
+      <div class="detail-grid">${media(l)}<div class="stack"><h3>${esc(l.title)}</h3>
+        <dl class="facts"><div><dt>Unit price</dt><dd>${esc(rupees(l.price))}</dd></div><div><dt>Fabric</dt><dd>${esc(label(l.fabric))}</dd></div>
+          <div><dt>Batch capacity</dt><dd>${esc(l.capacity ?? "Unknown")}</dd></div><div><dt>Minimum order</dt><dd>${esc(l.minQty ?? "Unknown")}</dd></div><div><dt>Lead time</dt><dd>${l.leadDays ? esc(l.leadDays) + " days" : "Unknown"}</dd></div></dl>
+        ${story(l)}
+        <button class="quiet" id="shortlist">${shortlist.has(l.id) ? "Remove from shortlist" : "Shortlist portfolio"}</button>
+        <form id="source-request" class="stack"><label>Note for the weaver (optional)<textarea name="note" maxlength="600" rows="2"></textarea></label>
+        <div class="actions"><button name="kind" value="sample">Request sample</button><button name="kind" value="wholesale" class="quiet">Request wholesale quote</button></div></form>
+      </div></div>
+      <h3>Past work</h3>${past.length ? `<div class="product-grid">${past.map((work) => productCard(work, [], "boutique")).join("")}</div>` : '<p class="muted">The portfolio currently contains this listing.</p>'}
+      <h3>Completed demo order reviews</h3>${reviews.length ? `<ul>${reviews.map(({ review }) => `<li>${esc(review.rating)} / 5 · ${esc(review.text)}</li>`).join("")}</ul>` : '<p class="muted">No completed demo order reviews yet.</p>'}`);
+    $("#shortlist").onclick = () => {
+      if (shortlist.has(l.id)) shortlist.delete(l.id); else shortlist.add(l.id);
+      try { localStorage.setItem("loombloom.shortlist", JSON.stringify([...shortlist])); }
+      catch { notice("Shortlist is available until this page closes."); }
+      $("#shortlist").textContent = shortlist.has(l.id) ? "Remove from shortlist" : "Shortlist portfolio";
+    };
+    $("#source-request").onsubmit = (event) => {
+      event.preventDefault();
+      const input = formValues(event.currentTarget);
+      Store.refresh();
+      const request = Store.recordRequest(Store.listing(l.id), "boutique", event.submitter?.value, {
+        note: input.note, requirements: { ...boutiqueFilters }
+      });
+      if (request) openRequest(request.id, "boutique"); else notice("Could not send the request.");
+    };
+    bindProducts(body, "boutique");
+  }
+
+  function relevant(role) {
+    return Store.state.messages.filter((r) => Array.isArray(r.thread) && (role === "weaver" || r.buyerId === role));
+  }
+
+  function renderRequests(role) {
+    const requests = relevant(role);
+    main.insertAdjacentHTML("beforeend", `<section id="request-list" class="results"><h2>${role === "weaver" ? "Weaver inbox" : "Requests and orders"}</h2>
+      ${requests.length ? `<div class="request-list">${requests.map((r) => `<article class="panel request-row">
+        <div><p class="eyebrow">${esc(types[r.type])}</p><h3>${esc(Store.listing(r.listingId)?.title || "Listing")}</h3></div>
+        <span class="tag">${esc(statuses[r.status])}</span><button class="quiet" data-request="${esc(r.id)}">Open request</button>
+      </article>`).join("")}</div>` : '<p class="empty">No requests yet. New requests appear here after they are sent.</p>'}</section>`);
+    for (const button of main.querySelectorAll("[data-request]")) button.onclick = () => openRequest(button.dataset.request, role);
+  }
+
+  function openRequest(id, role) {
+    Store.refresh();
+    const r = relevant(role).find((item) => item.id === id);
+    if (!r) return notice("This request is unavailable.");
+    const l = Store.listing(r.listingId);
+    const pending = ["requested", "clarifying", "quoted"].includes(r.status);
+    const summary = Object.entries(r.requirements || {}).filter(([, value]) => value);
+    const buyer = role !== "weaver";
+    const action = (id, text) => `<button class="quiet" data-update="${id}">${text}</button>`;
+    open(`<p class="eyebrow">${esc(types[r.type])}</p><h2>${esc(l?.title || "Request")}</h2>
+      <p><span class="tag">${esc(statuses[r.status])}</span> <span class="muted">${esc(l?.brand)} · ${esc(r.buyerName)}</span></p>
+      ${r.note ? `<p>${esc(r.note)}</p>` : ""}
+      ${r.spec ? `<div class="detail-grid small-preview">${garment(r.spec.zones, 0, l?.garment)}
+        <div><h3>Customization specification v${esc(r.spec.version)}</h3><p class="muted">Illustrative garment · ${esc(r.spec.preview)}</p>
+        <dl class="facts">${Object.entries(r.spec.zones).map(([key, value]) => `<div><dt>${esc(label(key))}</dt><dd>${esc(value)}</dd></div>`).join("")}</dl></div></div>` : ""}
+      ${summary.length ? `<dl class="facts">${summary.map(([key, value]) => `<div><dt>${esc(fields[key] || key)}</dt><dd>${esc(key === "garment" ? label(value) : value)}</dd></div>`).join("")}</dl>` : ""}
+      ${r.quote ? `<p class="quote-line"><strong>${esc(rupees(r.quote.amount))}</strong> · ${r.quote.days ? esc(r.quote.days) + " days" : "ETA unknown"} · Quote v${esc(r.quote.version)}</p>` : ""}
+      ${!buyer && pending ? `<form class="stack" id="quote-form"><h3>Reply with a quote</h3><div class="form-grid">
+        <label>Total (₹)<input type="number" name="amount" required min="1" max="10000000"></label>
+        <label>ETA (days)<input type="number" name="days" required min="1" max="365"></label></div>
+        <div class="actions"><button>Send quote</button>${action("reject", "Decline")}</div></form>` : ""}
+      <div class="actions">
+        ${buyer && r.status === "quoted" ? action("accept", "Accept quote") : ""}
+        ${buyer && r.status === "accepted" ? action("pay", "Pay in demo checkout") : ""}
+        ${!buyer && r.status === "paid" ? action("dispatch", "Mark demo dispatch") : ""}
+        ${buyer && r.status === "dispatched" ? action("receive", "Confirm demo receipt") : ""}
+      </div>
+      ${buyer && r.status === "completed" && !r.review ? `<form id="review-form" class="stack"><h3>Review your completed order</h3>
+        <label>Stars<input type="number" name="rating" min="1" max="5" required></label><label>Review<textarea name="text" maxlength="600" rows="2"></textarea></label><button>Save review</button></form>` : ""}
+      <section class="thread"><h3>Request conversation</h3><p class="muted">Local demo conversation. Keep contact details out of messages.</p>
+        ${r.thread.length ? `<ul>${r.thread.map(({ role, text }) => `<li><strong>${esc(label(role))}</strong> ${esc(text)}</li>`).join("")}</ul>` : "<p>No messages yet.</p>"}
+        <form id="chat-form" class="stack"><label>Message<textarea name="text" required maxlength="600" rows="2"></textarea></label>
+          <div class="actions"><button type="submit" name="mode" value="message">Send message</button>
+          ${!buyer && pending ? '<button type="submit" name="mode" value="clarify" class="quiet">Ask for clarification</button>' : ""}
+          <button type="button" id="rehearse" class="quiet">Internet call rehearsal</button></div></form>
+        <div id="call-status" role="status"></div>
+      </section>`);
+    const update = (kind, input = {}) => {
+      Store.refresh();
+      if (!Store.updateRequest(id, role, kind, input)) return notice("The request changed or could not be saved. Reopen it and try again.");
+      const currentList = $("#request-list");
+      if (currentList) {
+        currentList.remove();
+        renderRequests(role);
+      }
+      openRequest(id, role);
+    };
+    for (const button of body.querySelectorAll("[data-update]")) button.onclick = (event) => {
+      event.preventDefault();
+      update(button.dataset.update, { version: r.quote?.version });
+    };
+    if ($("#quote-form")) $("#quote-form").onsubmit = (event) => {
+      event.preventDefault();
+      const values = formValues(event.currentTarget);
+      update("quote", { amount: number(values.amount), days: number(values.days) });
+    };
+    if ($("#review-form")) $("#review-form").onsubmit = (event) => {
+      event.preventDefault();
+      const values = formValues(event.currentTarget);
+      update("review", { rating: number(values.rating), text: values.text });
+    };
+    $("#chat-form").onsubmit = (event) => {
+      event.preventDefault();
+      update(event.submitter?.value || "message", formValues(event.currentTarget));
+    };
+    $("#rehearse").onclick = () => {
+      $("#call-status").innerHTML = '<div class="panel rehearsal"><strong>Call rehearsal · no participant connected</strong><p>A live call would use your internet connection within this request.</p><button class="quiet" id="end-rehearsal">End rehearsal</button></div>';
+      $("#end-rehearsal").onclick = () => { $("#call-status").textContent = "Rehearsal ended."; };
+    };
+  }
+
+  Jury.renderers.customer = customer;
+  Jury.renderers.boutique = boutique;
+  Jury.renderRequests = renderRequests;
+})();
