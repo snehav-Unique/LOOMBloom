@@ -44,4 +44,13 @@ Creation saves the new ID in the ignored `.env` and sets message storage off for
 2. **25–58 seconds.** In Customer Shop, filter for **Karnataka** and open the red Ilkal listing. Open the weaver story, change the border swatch and rotate the mannequin. Send the spec. In Weaver → Requests, respond with ₹2,600 and 12 days. Switch to Customer → Requests & Orders to accept and complete demo checkout.
 3. **58–90 seconds.** In Boutique Desk tap **Use example** and **Find eligible weavers**. Show the differences on the alternatives and open the Gadwal portfolio. Request a sample and show the request in the Weaver inbox. If there is time, mark the customer order as demo dispatched.
 
-Run the regression tests with `node --test`. The browser smoke pass used Chrome at desktop and a 390 px viewport. The speech-unavailable and camera-denied branches were exercised through browser overrides.
+## Tests
+
+Run the server tests with `npm test`. To install the test dependencies and run the Playwright journey on desktop and mobile:
+
+```sh
+npm ci
+npm run test:e2e
+```
+
+The browser tests use installed Chrome by default. Set `LOOM_E2E_CHANNEL=msedge` to use installed Edge instead. The tests start their own server on port 8137 with an in-memory demo database and use a fresh browser context for each viewport. Failure screenshots and traces go to `.loom-data/playwright-results`.

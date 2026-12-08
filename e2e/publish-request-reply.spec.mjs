@@ -1,0 +1,71 @@
+﻿import { expect, test } from "@playwright/test";
+
+test("publish, find, request a customization and read the weaver reply", async ({ page, isMobile }) => {
+  const title = isMobile ? "Mobile E2E Ilkal" : "Desktop E2E Ilkal";
+  const notes = "Please use a maroon border.";
+  const reply = "Maroon is available. I can finish in 15 days.";
+  const errors = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  const role = (name) => page.getByRole("navigation", { name: "Marketplace roles" }).getByRole("link", { name });
+  const button = (name) => page.getByRole("button", { name, exact: true });
+  const findRequest = () => page.locator(".request-row").filter({ hasText: title }).getByRole("button", { name: "Open request" });
+
+  await page.goto("/");
+  await role("Weaver").click();
+  await button("Start in English").click();
+  await button("Use sample transcript").click();
+  await button("Attach demo photo and clip").click();
+  await button("Generate editable draft").click();
+  await page.getByLabel("Listing title").fill(title);
+  await page.getByLabel("Craft region").fill("Ilkal, Karnataka");
+  await page.getByLabel("Unit price").fill("2175");
+  await page.getByLabel("Lead time").fill("13");
+  await page.getByLabel("Allow customization").check();
+  await page.locator('[name="option-border"]').fill("gold, maroon");
+  await button("Review complete draft").click();
+  await expect.poll(() => page.locator("video").evaluate((video) => video.videoWidth)).toBeGreaterThan(0);
+  await page.getByLabel("I approve these details and the media").check();
+  await button("Approve & publish").click();
+  await expect(page.getByRole("heading", { name: "Published to the marketplace" })).toBeVisible();
+
+  await page.reload();
+  await role("Customer").click();
+  const filterSummary = page.getByText("Filter the collection", { exact: true });
+  const filters = page.locator("#shop-filters");
+  if (!(await filters.isVisible())) await filterSummary.click();
+  await filters.getByLabel("Region").fill("Karnataka");
+  await filters.getByLabel("Max ₹ per unit").fill("2200");
+  await button("Find weaves").click();
+  await expect(page.getByRole("heading", { name: "Exact matches" })).toBeVisible();
+  await button(title).click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toContainText("₹2,175");
+  await expect(dialog).toContainText("13 days lead time");
+  await button("Customize").click();
+  await dialog.getByRole("button", { name: "Maroon", exact: true }).click();
+  await dialog.getByLabel("Note for the weaver").fill(notes);
+  await button("Send customization request").click();
+  await expect(dialog).toContainText("Awaiting weaver");
+  await button("Close").click();
+
+  await role("Weaver").click();
+  await page.getByRole("navigation", { name: "Weaver Studio" }).getByRole("link", { name: "Requests" }).click();
+  await findRequest().click();
+  await expect(dialog).toContainText(notes);
+  await expect(dialog).toContainText("maroon");
+  await dialog.getByLabel("Message").fill(reply);
+  await button("Send message").click();
+  await dialog.getByLabel("Total (₹)").fill("2500");
+  await dialog.getByLabel("ETA (days)").fill("15");
+  await button("Send quote").click();
+  await expect(dialog).toContainText("Quote ready");
+  await button("Close").click();
+
+  await role("Customer").click();
+  await page.getByRole("link", { name: "Requests & orders" }).click();
+  await findRequest().click();
+  await expect(dialog).toContainText(reply);
+  await expect(dialog).toContainText("₹2,500");
+  await expect(dialog).toContainText("15 days");
+  expect(errors).toEqual([]);
+});

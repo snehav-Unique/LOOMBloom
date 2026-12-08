@@ -1,0 +1,12 @@
+﻿{
+  "name": "loombloom",
+  "version": "0.0.0",
+  "private": true,
+  "scripts": {
+    "test": "node --test test/jury.test.mjs",
+    "test:e2e": "playwright test"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.65.2"
+  }
+}
