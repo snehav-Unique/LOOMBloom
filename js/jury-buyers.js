@@ -118,7 +118,9 @@
       if (!root.isConnected) return;
       const palette = normalize(response.fields?.palette).split(",").map((value) => value.trim()).filter(Boolean);
       if (response.mode === "live" && palette.length && palette.every((value) => palettes.includes(value))) {
-        $("#palette-source").textContent = "Live Lyzr palette · " + palette.join(", ");
+        $("#palette-source").textContent = ["Live Lyzr palette", palette.join(", "), response.fields.rationale].filter(Boolean).join(" · ");
+      } else {
+        $("#palette-source").textContent = "Demo · " + (response.reason || "Lyzr palette did not match the catalogue");
       }
     };
   }

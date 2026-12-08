@@ -20,7 +20,16 @@ Use demo-cleared product media and anonymous text. Approved listings, attached m
 
 ## Optional Lyzr setup
 
-Copy `.env.example` to a local `.env` and configure an authorized Agent Studio API key and listing agent ID. Add the Campaign, Sourcing and Style IDs only if those agents are configured. Start with `node --env-file=.env server.mjs`. The sample environment file has placeholders. Credentials stay in Node. The server requests documented Agent Chat inference v3, validates structured responses and falls back to local drafts on missing configuration, timeouts or invalid output. Consent controls cover transcript and sourcing requests. Campaign sends approved listing facts after publication. Style sends the selected occasion and allowed catalogue colours. [Lyzr Agent API](https://docs.lyzr.ai/agent-lab/manageragent/api) · [Chat request and response](https://docs.lyzr.ai/agent-lab/agents/api/MultimodalChat)
+Copy `.env.example` to the ignored local `.env` and configure an authorized Agent Studio API key. Enter agent IDs for any existing Listing, Campaign, Sourcing, and Style agents. Start with `node --env-file=.env server.mjs`. Credentials stay in Node. The server validates structured responses and falls back to local drafts on missing configuration, timeouts or invalid output. Consent controls cover transcript and sourcing requests. Campaign sends approved listing facts after publication. Style sends the selected occasion and allowed catalogue colours. [Chat request and response](https://docs.lyzr.ai/enterprise/api/agents/multimodal-chat)
+
+To provision a missing agent, add the provider, model, and model credential ID authorized in the Lyzr workspace. Create and verify the Listing agent first. Repeat the command with `campaign`, `sourcing`, and `style` as credits allow.
+
+```sh
+node --env-file=.env scripts/lyzr-agents.mjs --create listing
+node --env-file=.env scripts/lyzr-agents.mjs --check
+```
+
+Creation saves the new ID in the ignored `.env` and sets message storage off for the new agent. Verification sends synthetic examples and can use inference credits. It reports per-agent results without displaying credentials or model responses. If creation times out, check Agent Studio for the new agent before retrying. [Lyzr Create Agent API](https://docs.lyzr.ai/enterprise/api/agents/create)
 
 | Status | Capability |
 | --- | --- |

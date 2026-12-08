@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { test } from "node:test";
-import { agentDraft } from "../lyzr.mjs";
+import { agentDraft, agentIdVariable, tasks } from "../lyzr.mjs";
 import { sourceMatches, validRequirements } from "../sourcing.mjs";
 
 const base = {
@@ -52,6 +52,41 @@ test("Lyzr errors and malformed drafts preserve demo fallback", async (context) 
   assert.equal((await agentDraft(input)).mode, "demo");
   assert.equal((await agentDraft({ ...input, text: "Contact maker@example.com" })).mode, "demo");
   assert.equal(fake.mock.callCount(), 2);
+});
+
+test("each Lyzr task uses its own agent and validates structured replies", async (context) => {
+  const names = ["LYZR_API_KEY", ...Object.keys(tasks).map(agentIdVariable)];
+  const previous = names.map((name) => process.env[name]);
+  context.after(() => names.forEach((name, index) => {
+    if (previous[index] === undefined) delete process.env[name];
+    else process.env[name] = previous[index];
+  }));
+  process.env.LYZR_API_KEY = "test-placeholder";
+  const examples = {
+    listing: { title: "Red cotton saree", garment: "saree", price: 2200 },
+    campaign: { headline: "Red cotton saree", caption: "From LoomBloom", storyboard: "Show the approved photo." },
+    sourcing: { garment: "saree", deadline: "2099-01-16", quantity: 10 },
+    style: { palette: "Indigo, Gold", rationale: "A contrasting festive palette." }
+  };
+  let session;
+  context.mock.method(globalThis, "fetch", async (url, options) => {
+    assert.match(url, /\/v3\/inference\/chat\/$/);
+    const request = JSON.parse(options.body);
+    const task = request.agent_id;
+    assert.notEqual(request.session_id, session);
+    session = request.session_id;
+    assert.match(request.message, /Reference date: \d{4}-\d{2}-\d{2}/);
+    const fields = Object.fromEntries(Object.keys(tasks[task].schema).map((key) => [key, examples[task][key] ?? null]));
+    return { ok: true, json: async () => ({ response: task === "listing" ? JSON.stringify(fields) : fields }) };
+  });
+  for (const task of Object.keys(examples)) {
+    process.env[agentIdVariable(task)] = task;
+    const text = task === "style" ? '{"colours":["indigo","gold"]}' : "Synthetic saree brief";
+    assert.equal((await agentDraft({ task, text, language: "en" })).mode, "live");
+  }
+  assert.equal((await agentDraft({ task: "style", text: '{"colours":["red"]}', language: "en" })).mode, "demo");
+  examples.sourcing.deadline = "2099-02-30";
+  assert.equal((await agentDraft({ task: "sourcing", text: "Synthetic brief", language: "en" })).mode, "demo");
 });
 
 test("SQLite API rejects locked customization, early payment, and publication without video", { timeout: 10000 }, async (context) => {

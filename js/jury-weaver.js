@@ -342,7 +342,7 @@
     setTimeout(() => URL.revokeObjectURL(link.href), 10000);
   }
 
-  async function makePoster(canvas, l) {
+  async function makePoster(canvas, l, headline = l.title) {
     const picture = l.image ? await Art.loadDrawable(l) : null;
     const ctx = canvas.getContext("2d");
     canvas.width = 540;
@@ -357,7 +357,7 @@
     if (picture) Art.drawCover(ctx, picture, 28, 150, 484, 510);
     ctx.fillStyle = "#252744";
     ctx.font = "36px Georgia, serif";
-    ctx.fillText(l.title, 28, 730, 484);
+    ctx.fillText(headline, 28, 730, 484);
     ctx.font = "21px system-ui";
     ctx.fillText([l.fabric, l.region].filter(Boolean).join(" · "), 28, 785, 484);
     ctx.fillText(l.price == null ? "Ask the weaver for price" : rupees(l.price), 28, 845, 484);
@@ -392,19 +392,21 @@
     const caption = $("#caption");
     const storyboard = $("#storyboard");
     $("#save-copy").onclick = () => download(new Blob([caption.value, "\n\nStoryboard\n", storyboard.value], { type: "text/plain" }), "loombloom-promotion.txt");
-    const posterTask = makePoster(canvas, l);
+    let blob = await makePoster(canvas, l);
+    if (!canvas.isConnected) return;
     if (draft.consent) {
-      const approved = JSON.stringify({ title: l.title, fabric: l.fabric, region: l.region, price: l.price, sample: l.sample });
-      draftAgent("campaign", approved, draft.lang).then((response) => {
-        if (!canvas.isConnected) return;
-        if (response.mode === "live") {
-          if (caption.value === defaultCaption && response.fields.caption) caption.value = response.fields.caption;
-          if (storyboard.value === defaultStoryboard && response.fields.storyboard) storyboard.value = response.fields.storyboard;
-          $("#kit-status").textContent = "Live Lyzr · editable campaign copy";
-        } else $("#kit-status").textContent = "Demo · " + response.reason;
-      });
+      const approved = JSON.stringify({ title: l.title, fabric: l.fabric, region: l.region, price: l.price,
+        sample: l.sample, hasPhoto: Boolean(l.image), hasVideo: Boolean(l.video) });
+      $("#kit-status").textContent = "Preparing campaign copy…";
+      const response = await draftAgent("campaign", approved, draft.lang);
+      if (!canvas.isConnected) return;
+      if (response.mode === "live") {
+        if (caption.value === defaultCaption && response.fields.caption) caption.value = response.fields.caption;
+        if (storyboard.value === defaultStoryboard && response.fields.storyboard) storyboard.value = response.fields.storyboard;
+        if (response.fields.headline) blob = await makePoster(canvas, l, response.fields.headline);
+        if (canvas.isConnected) $("#kit-status").textContent = "Live Lyzr · campaign copy";
+      } else $("#kit-status").textContent = "Demo · " + response.reason;
     }
-    const blob = await posterTask;
     if (!blob || !canvas.isConnected) return;
     save.disabled = share.disabled = false;
     save.onclick = () => download(blob, "loombloom-story.png");
