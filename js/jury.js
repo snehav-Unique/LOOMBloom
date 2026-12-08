@@ -12,7 +12,6 @@
   const region = (listing) => listing.region ?? Store.weaver(listing.weaverId)?.place ?? "";
   const number = (value) => value === "" || value == null ? null : Number(value);
   const formValues = (form) => Object.fromEntries(new FormData(form));
-  const roleFromHash = () => location.hash.slice(1).split("/")[0];
   const title = (type, heading, description) => `<header class="page-title"><p class="eyebrow">${esc(type)}</p><h1>${esc(heading)}</h1><p>${esc(description)}</p></header>`;
   let noticeTimer;
   let closeMedia = () => {};
@@ -108,12 +107,13 @@
       modal.close();
     }
     Store.refresh();
-    const role = roleFromHash();
+    const [area, page] = location.hash.replace(/^#\/?/, "").split("/");
+    const role = area === "buyer" || area === "c" ? "customer" : area;
     for (const link of document.querySelectorAll(".top nav a")) {
       if (link.hash === "#" + role) link.setAttribute("aria-current", "page");
       else link.removeAttribute("aria-current");
     }
-    (renderers[role] || landing)(location.hash.split("/")[1]);
+    (renderers[role] || landing)(area === "c" ? "shared" : page, area === "c" ? page?.split("?")[0] : undefined);
     main.focus({ preventScroll: true });
     scrollTo(0, 0);
   }

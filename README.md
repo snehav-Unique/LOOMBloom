@@ -12,8 +12,8 @@ node server.mjs
 
 Open **http://localhost:8020** in Chrome or Edge. There is no install or build step. The server listens on loopback. The default database is `.loom-data/jury.sqlite`. Use `PORT` to override the port and `LOOM_DATABASE` to point at a separate file for a clean rehearsal. The previous SQLite database is still available at `.loom-data/marketplace.sqlite`.
 
-- **Weaver Studio** publishes demo listings as Sharada Handlooms. Its inbox represents the demo weavers, including the Gadwal portfolio.
-- **Customer Shop** filters by item, region, colour, fabric and budget. The red Ilkal saree supports customization. The blue Gadwal saree has customization locked. Use Requests & Orders to accept quotes, pay in the demo, and confirm demo receipt.
+- **Weaver Studio** starts as Sharada Handlooms. Create another demo brand or change its promotion style under Brand. The inbox groups the demo weavers’ requests, and Results counts recorded activity.
+- **Customer Shop** supports text, photo colour matching, and filters. Save a query to revisit its matches in For You. Listing language switches translated product text. The red Ilkal saree supports customization and photo pins. The blue Gadwal saree has customization locked. Use Requests & Orders for samples, demo paid trials, and quoted orders.
 - **Boutique Desk** extracts editable sourcing requirements. Use the built-in blue cotton example for an eligible Gadwal listing and alternatives that miss budget, capacity or delivery. Open the portfolio to see past work, shortlist, or request a sample or wholesale quote.
 
 Use demo-cleared product media and anonymous text. Approved listings, attached media, and request history are accessible to anyone using these local demo roles. Browser-only use has local persistence subject to browser storage limits and a seeded portfolio example when server matching is unavailable.
@@ -33,9 +33,9 @@ Creation saves the new ID in the ignored `.env` and sets message storage off for
 
 | Status | Capability |
 | --- | --- |
-| Live locally | Approval-gated publication with playable media, SQLite persistence, server-side boutique matching, versioned specifications and quotes, poster PNG and caption/storyboard downloads, and device share where supported. |
+| Live locally | Approval-gated publication with playable media, SQLite persistence, server-side boutique matching, versioned specifications and quotes, poster PNG, caption/storyboard, promotional WebM where supported, and device share where supported. |
 | Device-dependent | Browser dictation, read-aloud with a matching device voice, and the optional local camera overlay. Text instructions, sample transcripts and the mannequin remain available. Browser speech recognition may use the browser provider’s service. |
-| Simulated | Synthetic roles and catalogue, reference clip made from an existing still, role-switched order chat, illustrative 3D colours and drape, checkout, dispatch, receipt, reviews and internet call rehearsal. The reel deliverable is a storyboard. |
+| Simulated | Synthetic roles and catalogue, reference clip made from an existing still, role-switched order chat, illustrative 3D colours and drape, checkout, dispatch, receipt, reviews and internet call rehearsal. The promotional WebM animates approved product imagery or a labeled demo reference. |
 | Blocked for live use | Lyzr inference needs authorized credentials and agent IDs. Private multi-user messaging and calls need authenticated participant access, media authorization and WebRTC signaling. Real commerce and any automated social publication are outside the local demo. |
 
 ## 90-second judge script

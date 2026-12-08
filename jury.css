@@ -98,6 +98,12 @@ fieldset { padding: .8rem; border: 1px solid var(--line); min-width: 0; }
 .actions, .language-picks { display: flex; flex-wrap: wrap; gap: .55rem; align-items: center; }
 .filter-panel .actions { margin-top: .85rem; }
 .shop-filters { padding: 0; border-block: 1px solid var(--line); }
+#query-form { margin-bottom: 1rem; }
+.marked-photo { position: relative; overflow: hidden; }
+#annotation .marked-photo { cursor: crosshair; }
+.photo-pin { position: absolute; transform: translate(-50%, -50%); pointer-events: none; background: var(--indigo); color: white; border: 2px solid white; border-radius: 50%; width: 1.7rem; height: 1.7rem; display: grid; place-items: center; font-weight: 700; font-size: .8rem; }
+.request-annotation { max-width: 470px; margin-block: 1rem; }
+.result-entry { margin-top: 1.2rem; }
 .shop-filters > summary { padding: .55rem .5rem; min-height: 44px; }
 .shop-filters .filter-panel { margin-bottom: .6rem; }
 .sourcing-panel { display: grid; gap: 1rem; }

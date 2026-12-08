@@ -313,14 +313,17 @@ const Art = (() => {
         ctx.fillStyle = style.ink; ctx.font = `500 34px ${titleFont}`;
         wrap(ctx, d.name, 460).slice(0, 2).forEach((ln, i) => ctx.fillText(ln, 40, 640 + i * 42));
         ctx.font = `700 54px ${SANS}`; ctx.fillStyle = theme ? style.ink : style.primary;
-        ctx.fillText(`₹${(l.price || 0).toLocaleString("en-IN")}`, 40, 760);
+        ctx.fillText(l.price == null ? "Ask for price" : `₹${l.price.toLocaleString("en-IN")}`, 40, 760, 460);
         ctx.font = `500 22px ${SANS}`; ctx.fillStyle = theme ? style.ink : "#5c4a3e";
-        ctx.fillText(`${I18N.t("per_piece", lang)} · ${I18N.t("ready_in", lang)} ${l.leadDays} ${I18N.t("days", lang)}`, 40, 796);
+        const terms = [l.price != null && I18N.t("per_piece", lang), l.leadDays != null &&
+          `${I18N.t("ready_in", lang)} ${l.leadDays} ${I18N.t("days", lang)}`].filter(Boolean);
+        if (terms.length) ctx.fillText(terms.join(" · "), 40, 796, 460);
+        if (l.sample || l.image?.kind !== "upload") ctx.fillText("Demo reference", 40, 825);
         const pulse = 1 + Math.sin(t * 6) * 0.03;
         ctx.save(); ctx.translate(270, 872); ctx.scale(pulse, pulse);
         roundRect(ctx, -220, -36, 440, 72, style.radius ?? 36); ctx.fillStyle = style.primary; ctx.fill();
         ctx.fillStyle = "#fff"; ctx.font = `700 26px ${SANS}`; ctx.textAlign = "center"; ctx.textBaseline = "middle";
-        ctx.fillText(`${I18N.t("request_sample", lang)} · ${l.trialQty || 3}`, 0, 1);
+        ctx.fillText(I18N.t("request_sample", lang), 0, 1, 385);
         ctx.restore(); ctx.textAlign = "left"; ctx.textBaseline = "alphabetic";
         ctx.globalAlpha = 1;
       }
@@ -341,16 +344,28 @@ const Art = (() => {
       /* Records one full loop to a WebM file using the browser's MediaRecorder. */
       async record() {
         if (!canvas.captureStream || typeof MediaRecorder === "undefined") throw new Error("unsupported");
-        const stream = canvas.captureStream(30);
-        const mime = ["video/webm;codecs=vp9", "video/webm;codecs=vp8", "video/webm"].find((m) => MediaRecorder.isTypeSupported(m)) || "";
-        const rec = new MediaRecorder(stream, mime ? { mimeType: mime } : undefined);
-        const chunks = [];
-        rec.ondataavailable = (e) => e.data.size && chunks.push(e.data);
-        const done = new Promise((r) => (rec.onstop = r));
-        this.play(); rec.start();
-        await new Promise((r) => setTimeout(r, DURATION));
-        rec.stop(); await done;
-        return new Blob(chunks, { type: "video/webm" });
+        const mime = ["video/webm;codecs=vp8", "video/webm;codecs=vp9", "video/webm"].find((type) => MediaRecorder.isTypeSupported(type));
+        if (!mime) throw new Error("WebM export unavailable");
+        const stream = canvas.captureStream(24);
+        let timer;
+        try {
+          const rec = new MediaRecorder(stream, { mimeType: mime });
+          const chunks = [];
+          const done = new Promise((resolve, reject) => {
+            rec.ondataavailable = (event) => { if (event.data.size) chunks.push(event.data); };
+            rec.onstop = resolve;
+            rec.onerror = reject;
+            rec.start();
+            timer = setTimeout(() => { if (rec.state === "recording") rec.stop(); }, DURATION);
+          });
+          this.play();
+          await done;
+          return new Blob(chunks, { type: "video/webm" });
+        } finally {
+          clearTimeout(timer);
+          this.stop();
+          stream.getTracks().forEach((track) => track.stop());
+        }
       }
     };
   }

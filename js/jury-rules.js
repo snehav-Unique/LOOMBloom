@@ -20,7 +20,13 @@ const JuryRules = (() => {
       typeof listing?.video === "string" && /^data:video\/(?:webm|mp4|quicktime|ogg);base64,[A-Za-z0-9+/=]+$/.test(listing.video);
   }
 
-  return { options, validSpec, hasContact, hasProductVideo };
+  function validPins(pins) {
+    return Array.isArray(pins) && pins.length <= 8 && pins.every((pin) => pin &&
+      [pin.x, pin.y].every((value) => Number.isFinite(value) && value >= 0 && value <= 1) &&
+      typeof pin.note === "string" && pin.note.trim() && pin.note.length <= 160 && !hasContact(pin.note));
+  }
+
+  return { options, validSpec, hasContact, hasProductVideo, validPins };
 })();
 
 if (typeof module !== "undefined") module.exports = JuryRules;

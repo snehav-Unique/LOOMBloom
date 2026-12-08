@@ -118,7 +118,12 @@
       reader.onerror = reject;
       reader.readAsDataURL(file);
     });
-    if (!image) {
+    if (image) {
+      const photo = new Image();
+      photo.src = data;
+      try { await photo.decode(); }
+      catch { throw new Error("Unable to open this photo. Choose a valid JPG, PNG or WebP image."); }
+    } else {
       const video = document.createElement("video");
       video.preload = "metadata";
       const playable = await new Promise((resolve) => {
@@ -291,8 +296,9 @@
 
   function listing() {
     const d = draft.fields;
+    const maker = Store.weaver() || Store.weaver("w_sharada");
     return {
-      id: draft.id ||= Store.uid("l_"), weaverId: "w_sharada", brand: "Sharada Handlooms",
+      id: draft.id ||= Store.uid("l_"), weaverId: maker.id, brand: maker.brand,
       title: d.title, garment: d.garment, fabric: d.fabric, colours: d.colour ? [d.colour.toLowerCase()] : [],
       region: d.region, price: d.price, stock: d.stock, minQty: d.minQty, leadDays: d.leadDays, capacity: d.capacity,
       story: d.story, translations: { English: d.english, Kannada: d.kannada, Telugu: d.telugu },
@@ -347,15 +353,16 @@
     const ctx = canvas.getContext("2d");
     canvas.width = 540;
     canvas.height = 960;
-    ctx.fillStyle = "#f7f0e0";
+    const theme = Branding.template(Store.weaver(l.weaverId)?.branding?.template) || Branding.templates.heritage;
+    ctx.fillStyle = theme.paper;
     ctx.fillRect(0, 0, 540, 960);
-    ctx.fillStyle = "#252744";
+    ctx.fillStyle = theme.primary;
     ctx.fillRect(0, 0, 540, 130);
     ctx.fillStyle = "#fff9eb";
     ctx.font = "26px Georgia, serif";
     ctx.fillText(l.brand, 28, 75, 480);
     if (picture) Art.drawCover(ctx, picture, 28, 150, 484, 510);
-    ctx.fillStyle = "#252744";
+    ctx.fillStyle = theme.ink;
     ctx.font = "36px Georgia, serif";
     ctx.fillText(headline, 28, 730, 484);
     ctx.font = "21px system-ui";
@@ -374,8 +381,7 @@
     return "1. " + source + "\n2. Show visible fabric details from the same clip.\n3. End on the listing title and approved price, or invite the buyer to ask the weaver.";
   }
 
-  async function kit() {
-    const l = draft.published;
+  async function kit(l = draft.published, useAgent = Boolean(draft.consent)) {
     const defaultCaption = captionFor(l);
     const defaultStoryboard = storyboardFor(l);
     main.insertAdjacentHTML("beforeend", `<section class="panel studio"><h2>Published to the marketplace</h2><p>${esc(l.title)} is available in the Customer Shop and Boutique Desk.</p>
@@ -384,17 +390,38 @@
         <div class="stack"><label>Caption<textarea id="caption" rows="4">${esc(defaultCaption)}</textarea></label>
         <label>Reel storyboard<textarea id="storyboard" rows="6">${esc(defaultStoryboard)}</textarea></label>
         <span id="kit-status" role="status">Demo · local promotion kit</span>
-        <div class="actions"><button id="save-poster" disabled>Download poster</button><button class="quiet" id="save-copy">Download caption and storyboard</button><button class="quiet" id="share-kit" disabled>Share kit</button></div></div>
+        <div class="actions"><button id="save-poster" disabled>Download poster</button><button class="quiet" id="save-video">Download promotional video</button><button class="quiet" id="save-copy">Download caption and storyboard</button><button class="quiet" id="share-kit" disabled>Share kit</button></div>
+        <p id="video-export-status" role="status"></p><a href="#/c/${encodeURIComponent(l.id)}">Open shared listing</a></div>
       </div></section>`);
     const canvas = $("#poster");
     const save = $("#save-poster");
     const share = $("#share-kit");
     const caption = $("#caption");
     const storyboard = $("#storyboard");
+    const videoButton = $("#save-video");
+    const videoStatus = $("#video-export-status");
+    videoButton.onclick = async () => {
+      videoButton.disabled = true;
+      videoStatus.textContent = "Rendering the promotional video. Keep this tab open.";
+      const ad = Art.videoAd(document.createElement("canvas"), l, { name: l.title }, draft.lang,
+        Branding.template(Store.weaver(l.weaverId)?.branding?.template));
+      try {
+        await ad.ready;
+        const video = await ad.record();
+        if (!video.size) throw new Error();
+        download(video, "loombloom-promotion.webm");
+        videoStatus.textContent = "Promotional video downloaded.";
+      } catch {
+        videoStatus.textContent = "This browser could not export the video. You can download the storyboard.";
+      } finally {
+        ad.stop();
+        videoButton.disabled = false;
+      }
+    };
     $("#save-copy").onclick = () => download(new Blob([caption.value, "\n\nStoryboard\n", storyboard.value], { type: "text/plain" }), "loombloom-promotion.txt");
     let blob = await makePoster(canvas, l);
     if (!canvas.isConnected) return;
-    if (draft.consent) {
+    if (useAgent) {
       const approved = JSON.stringify({ title: l.title, fabric: l.fabric, region: l.region, price: l.price,
         sample: l.sample, hasPhoto: Boolean(l.image), hasVideo: Boolean(l.video) });
       $("#kit-status").textContent = "Preparing campaign copy…";
@@ -426,12 +453,61 @@
     };
   }
 
+  function brand() {
+    const maker = Store.weaver() || Store.weaver("w_sharada");
+    const selected = Branding.template(maker.branding?.template);
+    main.insertAdjacentHTML("beforeend", `<section class="panel studio"><h2>Your brand</h2><p>Publishing as <strong>${esc(maker.brand)}</strong></p>
+      <form id="brand-form" class="stack"><label>Demo brand name<input name="brand" required maxlength="80" value="${esc(maker.brand)}"></label>
+        <label>Promotion style<select name="style">${Object.entries(Branding.templates).map(([id, item]) =>
+          `<option value="${id}" ${item === selected ? "selected" : ""}>${esc(item.name)}</option>`).join("")}</select></label>
+        <button>Save brand</button></form>
+      <h3>Published collections</h3>${Store.byWeaver(maker.id).filter((item) => item.published).map((item) =>
+        `<p>${esc(item.title)} <button class="quiet" data-kit="${esc(item.id)}">Open promotion kit</button></p>`).join("") || "<p>Your approved listings will appear here.</p>"}</section>`);
+    const form = $("#brand-form");
+    form.onsubmit = (event) => {
+      event.preventDefault();
+      const values = formValues(form);
+      if (!values.brand.trim() || Store.hasContact(values.brand)) return notice("Enter a brand name without contact details.");
+      const next = Store.loginWeaver({ brand: values.brand, lang: draft.lang });
+      if (!next) return notice("Could not save this demo brand.");
+      const prior = next.branding;
+      next.branding = { template: values.style };
+      if (!Store.save()) { next.branding = prior; return notice("Could not save promotion style."); }
+      if (next.id !== maker.id) draft = { step: -1, lang: draft.lang, transcript: "", muted: false };
+      render("brand");
+      notice("Demo brand saved.");
+    };
+    for (const button of main.querySelectorAll("[data-kit]")) button.onclick = () => {
+      const item = Store.listing(button.dataset.kit);
+      button.closest(".studio").remove();
+      void kit(item, false);
+    };
+  }
+
+  function results() {
+    const records = Store.state.messages.filter((request) => Array.isArray(request.thread));
+    main.insertAdjacentHTML("beforeend", `<section class="panel studio"><h2>Listing results</h2>
+      ${Store.published().filter((item) => records.some((request) => request.listingId === item.id) || item.approvedAt).map((item) => {
+        const requests = records.filter((request) => request.listingId === item.id);
+        const count = (kind) => requests.filter((request) => request.type === kind).length;
+        return `<article class="result-entry"><h3>${esc(item.title)}</h3><dl class="facts">
+          <div><dt>Sample requests</dt><dd>${count("sample")}</dd></div><div><dt>Paid trials</dt><dd>${count("trial")}</dd></div>
+          <div><dt>Customization requests</dt><dd>${count("custom")}</dd></div>
+          <div><dt>Replies and quotes</dt><dd>${requests.filter((request) =>
+            (request.quote && !["standard", "trial"].includes(request.type)) || request.thread.some((entry) => entry.role === "weaver")).length}</dd></div>
+          <div><dt>Shared-link views</dt><dd>${item.stats?.views?.link || 0}</dd></div></dl></article>`;
+      }).join("") || "<p>Publish a listing or receive a request to see results.</p>"}</section>`);
+  }
+
   function render(tab = "new", narrate = false) {
-    const active = tab === "inbox" ? "inbox" : "new";
+    const active = ["inbox", "brand", "results"].includes(tab) ? tab : "new";
     Jury.onLeave(() => { stopRecognition(); window.speechSynthesis?.cancel(); });
-    main.innerHTML = title("Weaver Studio", "Bring your weave to market", "List as Sharada Handlooms and handle requests for the demo weavers.")
-      + `<nav class="tabs" aria-label="Weaver Studio"><a href="#weaver/new" ${active === "new" ? 'aria-current="page"' : ""}>Listing Studio</a><a href="#weaver/inbox" ${active === "inbox" ? 'aria-current="page"' : ""}>Requests</a></nav>`;
+    main.innerHTML = title("Weaver Studio", "Bring your weave to market", "List as " + (Store.weaver()?.brand || "Sharada Handlooms") + " and handle requests for the demo weavers.")
+      + `<nav class="tabs" aria-label="Weaver Studio">${Object.entries({ new: "Listing Studio", brand: "Brand", inbox: "Requests", results: "Results" }).map(([key, text]) =>
+        `<a href="#weaver/${key}" ${key === active ? 'aria-current="page"' : ""}>${text}</a>`).join("")}</nav>`;
     if (active === "inbox") return Jury.renderRequests("weaver");
+    if (active === "brand") return brand();
+    if (active === "results") return results();
     if (draft.step < 0) return chooseLanguage();
     const lang = languages[draft.lang];
     main.insertAdjacentHTML("beforeend", `<section class="step-guide" aria-label="Listing progress">

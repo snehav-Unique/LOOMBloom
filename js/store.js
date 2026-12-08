@@ -98,19 +98,29 @@ const Store = (() => {
 
   function recordRequest(listing, role, type, input = {}) {
     if (!listing?.published || !inCatalogue(listing)) return null;
-    if (!(role === "customer" ? ["custom", "standard"] : role === "boutique" ? ["sample", "wholesale"] : []).includes(type)) return null;
+    if (!(role === "customer" ? ["custom", "standard", "sample", "trial"] : role === "boutique" ? ["sample", "wholesale"] : []).includes(type)) return null;
     if (type === "custom" && !validSpec(listing, input.spec)) return null;
     if (type === "standard" && (!(listing.price > 0) || listing.stock === 0)) return null;
-    if (hasContact(input.note) || Object.values(input.requirements || {}).some(hasContact)) return null;
+    if (hasContact(input.note) || Object.values(input.requirements || {}).some(hasContact) ||
+        (input.pins && !JuryRules.validPins(input.pins))) return null;
+    const quantity = input.requirements?.quantity;
+    if (role === "customer" && ["trial", "sample"].includes(type) &&
+        (!Number.isSafeInteger(quantity) || quantity < 1 || quantity > 100 ||
+          (type === "trial" && (!Number.isSafeInteger(listing.price) || listing.price < 1 ||
+            (Number.isInteger(listing.stock) && quantity > listing.stock))))) return null;
     const request = {
       id: uid("req_"), listingId: listing.id, weaverId: listing.weaverId,
       buyerId: role, buyerName: role === "customer" ? "Demo Customer" : "Demo Boutique",
       type, at: Date.now(), status: type === "standard" ? "accepted" : "requested",
       thread: [], note: String(input.note || "").slice(0, 600),
-      spec: type === "custom" ? { version: 1, zones: { ...input.spec }, preview: "garment-v1" } : null,
+      spec: type === "custom" ? { version: 1, zones: { ...input.spec }, preview: "garment-v1", ...(input.pins?.length ? { pins: input.pins } : {}) } : null,
       requirements: input.requirements || null
     };
     if (type === "standard") request.quote = { version: 1, amount: listing.price, days: listing.leadDays || null };
+    if (type === "trial") {
+      request.status = "paid";
+      request.quote = { version: 1, amount: listing.price * quantity, days: listing.leadDays || null };
+    }
     state.messages.unshift(request);
     if (save()) return request;
     state.messages.shift();

@@ -67,14 +67,21 @@ function validDemoRequests(before, after) {
     const quote = request.quote;
     if (!old) {
       const listing = after.listings.find((entry) => entry?.id === request.listingId);
-      const allowedTypes = request.buyerId === "customer" ? ["custom", "standard"] :
+      const allowedTypes = request.buyerId === "customer" ? ["custom", "standard", "sample", "trial"] :
         request.buyerId === "boutique" ? ["sample", "wholesale"] : [];
       if (listing?.published !== true || !["saree", "fabric"].includes(listing.garment) ||
           listing.weaverId !== request.weaverId || !allowedTypes.includes(request.type) || request.review) return false;
-      if (request.type === "custom" && (request.spec?.version !== 1 || !JuryRules.validSpec(listing, request.spec?.zones))) return false;
+      if (request.type === "custom" && (request.spec?.version !== 1 || !JuryRules.validSpec(listing, request.spec?.zones) ||
+          (request.spec.pins !== undefined && !JuryRules.validPins(request.spec.pins)))) return false;
+      const quantity = request.requirements?.quantity;
+      if (request.buyerId === "customer" && ["sample", "trial"].includes(request.type) &&
+          (!isPositiveInteger(quantity) || quantity > 100)) return false;
       if (request.type === "standard") {
         if (request.status !== "accepted" || !isPositiveInteger(listing.price) || listing.stock === 0 ||
             quote?.amount !== listing.price || quote.version !== 1) return false;
+      } else if (request.type === "trial") {
+        if (request.status !== "paid" || !isPositiveInteger(listing.price) || quote?.amount !== listing.price * quantity ||
+            quote.version !== 1 || (Number.isInteger(listing.stock) && quantity > listing.stock)) return false;
       } else if (request.status !== "requested" || quote) return false;
       continue;
     }
