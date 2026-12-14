@@ -48,7 +48,7 @@
     const video = source === sampleVideo || /^data:video\/(?:webm|mp4|quicktime|ogg);base64,/.test(source) ? source : null;
     return `<div class="media-stack">
       ${image(listing)}
-      <p class="media-note">${listing.image?.kind === "svg" || !listing.image ? "Illustrated demo sample" : listing.image.kind === "photo" ? "Demo reference image" : "Product photo"}</p>
+      <p class="media-note">${Art.collectionPreview(listing) ? "Generated textile preview · not a product photo" : listing.image?.kind === "svg" || !listing.image ? "Illustrated demo sample" : listing.image.kind === "photo" ? "Demo reference image" : "Product photo"}</p>
       ${video ? `<video controls playsinline preload="metadata" src="${esc(video)}" aria-label="Product video"></video><p class="media-note">${video === sampleVideo ? "Demo clip made from a reference photo" : "Weaver-supplied product video"}</p>` : ""}
     </div>`;
   }

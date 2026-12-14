@@ -109,7 +109,26 @@ fieldset { padding: .8rem; border: 1px solid var(--line); min-width: 0; }
 .sourcing-panel { display: grid; gap: 1rem; }
 .sourcing-panel form + form { border-top: 1px solid var(--line); padding-top: 1rem; }
 .results { margin-top: 1.45rem; }
+.collection-count { color: var(--muted); }
+.collection-pager { display: grid; place-items: center; min-height: 4.5rem; }
+.collection-loading { display: inline-flex; align-items: center; gap: .55rem; color: var(--muted); }
+.collection-loading::before {
+  content: ""; width: 1rem; height: 1rem; border: 2px solid var(--line);
+  border-top-color: var(--terra); border-radius: 50%; animation: collection-spin .6s linear infinite;
+}
+.collection-alternatives { margin-top: 1rem; }
+.collection-alternatives[open] > summary { margin-bottom: 1rem; }
+@keyframes collection-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) {
+  .collection-loading::before { animation: none; }
+}
 .product-grid + h2 { margin-top: 1.8rem; }
+.textile-stories { margin: 1.5rem 0 2rem; }
+.textile-stories > p { margin-bottom: 1rem; }
+.textile-card { overflow: hidden; }
+.textile-clip { display: block; width: 100%; aspect-ratio: 3 / 2; background: #241c19; }
+.textile-reader { max-width: 62ch; margin-inline: auto; }
+.textile-reader p { line-height: 1.6; }
 .product { overflow: hidden; }
 .card-image { display: block; width: 100%; border: 0; border-radius: 0; padding: 0; background: #e9dcca; }
 .pic { display: block; width: 100%; height: auto; aspect-ratio: 4 / 3; object-fit: cover; object-position: center 34%; background: #e9dcca; }
@@ -184,9 +203,40 @@ summary { width: fit-content; min-height: 38px; cursor: pointer; font-weight: 65
 .swatch::before { content: ""; width: 1.1rem; height: 1.1rem; border-radius: 50%; background: var(--swatch); border: 1px solid #18141c44; }
 .swatch[aria-pressed=true] { border-color: var(--indigo); box-shadow: inset 0 0 0 1px var(--indigo); }
 .fabric-model i { inset: 36px 12px auto; height: 172px; background: repeating-linear-gradient(90deg, #0003 0, transparent 9px, #fff2 18px), var(--cloth); border: 11px solid var(--border); border-radius: .15rem; }
-.mirror { position: relative; overflow: hidden; border-radius: .45rem; }
-.mirror video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; transform: scaleX(-1); }
-.mirror:has(video:not([hidden])) .garment-stage { background: transparent; }
+.fitting-inputs { align-items: end; }
+.fitting-inputs label { max-width: 100%; }
+.fitting-photos { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; }
+.fitting-photos figure { margin: 0; min-width: 0; }
+.fitting-photos img, #fitting-camera {
+  display: block; width: 100%; max-height: 58vh; object-fit: contain;
+  border-radius: .4rem; background: #e9dcca;
+}
+.fitting-photos figcaption { color: var(--muted); margin-top: .35rem; }
+.fitting-live-stage {
+  position: relative; margin: 0 auto .75rem;
+  width: min(100%, calc(62dvh * var(--camera-aspect, 1))); overflow: hidden; border-radius: .4rem;
+}
+.fitting-live-stage #fitting-camera { width: 100%; height: auto; max-height: none; transform: scaleX(-1); }
+#fitting-drape { position: absolute; inset: 0; width: 100%; height: 100%; transform: scaleX(-1); pointer-events: none; }
+.fitting-consent { display: flex; align-items: flex-start; gap: .6rem; }
+.fitting-consent input { width: auto; margin-top: .3rem; }
+.fitting-compare { display: none; }
+@media (max-width: 560px) {
+  dialog:has(.fitting) {
+    width: 100%; max-width: none; height: 100dvh; max-height: 100dvh;
+    margin: 0; border: 0; border-radius: 0; padding-bottom: env(safe-area-inset-bottom);
+  }
+  .fitting-inputs { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .fitting-inputs label { grid-column: 1 / -1; }
+  .fitting-inputs input { width: 100%; }
+  .fitting-photos { grid-template-columns: minmax(0, 1fr); gap: .65rem; }
+  .fitting-compare { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .45rem; scroll-margin-top: 68px; }
+  .fitting-compare button[aria-pressed="true"] { background: var(--indigo); color: white; }
+  .fitting-photos[data-view="result"] #fitting-original-box,
+  .fitting-photos[data-view="original"] #fitting-result-box { display: none; }
+  .fitting-photos img, #fitting-camera { max-height: 62dvh; }
+  .fitting-generate button, .fitting > .actions button { width: 100%; min-height: 48px; }
+}
 .small-preview .garment-stage { height: 190px; }
 .small-preview .garment-model { scale: .7; }
 @media (max-width: 800px) {

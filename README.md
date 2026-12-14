@@ -31,10 +31,22 @@ node --env-file=.env scripts/lyzr-agents.mjs --check
 
 Creation saves the new ID in the ignored `.env` and sets message storage off for the new agent. Verification sends synthetic examples and can use inference credits. It reports per-agent results without displaying credentials or model responses. If creation times out, check Agent Studio for the new agent before retrying. [Lyzr Create Agent API](https://docs.lyzr.ai/enterprise/api/agents/create)
 
+## Virtual fitting room
+
+Open a saree, then **Virtual fitting room**. The red Ilkal listing includes a labeled synthetic before/after example that works without a render. For your own photo, choose a front-facing, head-to-toe image or take one with the local camera. Browser pose detection can estimate shoulder span after you supply your height. Bust, waist and hip are manual tape measurements; the preview neither certifies fit nor uses these values as tailoring dimensions.
+
+On a phone-sized screen, the fitting room opens full screen. **Start live mirror** tracks body landmarks on the device and draws a textured saree drape that follows the live camera feed. It requires camera permission, WebAssembly, and HTTPS or localhost, but no cloud GPU. It is an approximate front-facing visualization, not a depth scan or cloth simulation. Use a hosted HTTPS deployment to reach physical phones; the local demo only listens on loopback. The separate photo mode switches between **Original** and **Try-on** instead of squeezing both photos side by side.
+
+For quota-independent rendering, install [FASHN VTON 1.5](https://github.com/fashn-AI/fashn-vton-1.5#local-installation) and its weights on a CUDA-capable server, then set `FITTING_LOCAL_WEIGHTS` to the weights directory in the ignored `.env`. `FITTING_PYTHON` can select a Python environment with CUDA support; `FITTING_LOCAL_SOURCE` and `FITTING_LOCAL_DEPS` support a source checkout and separately installed dependencies. Processing takes place on the server, not the phone. Personal photos and results travel through memory and are not written to the database or files by LoomBloom unless the shopper explicitly saves an ad.
+
+Without local weights configured, the fitting room can use the hosted [FASHN demo](https://huggingface.co/spaces/fashn-ai/fashn-vton-1-5) only after consent. That route depends on GPU quota; `HF_TOKEN` in the server's ignored `.env` selects authorized quota. The optional Lyzr Fit Guide receives measurement-presence flags only, never the photo or measurements. Provision it with `node --env-file=.env scripts/lyzr-agents.mjs --create fit` or set `LYZR_FIT_AGENT_ID` to an existing guide.
+
+After a successful try-on, **Save as ad video** creates a five-second portrait MP4 from the rendered photo and stores the MP4 in SQLite without publishing it. FFmpeg must be on the server's PATH or configured with `FITTING_FFMPEG`. This export is a product showcase from a still, not generated body motion. The reusable Lyzr Fitting Ad Copy agent drafts a headline and caption from catalogue facts, not the shopper photo. Provision it with `node --env-file=.env scripts/lyzr-agents.mjs --create fitad`.
+
 | Status | Capability |
 | --- | --- |
 | Live locally | Approval-gated publication with playable media, SQLite persistence, server-side boutique matching, versioned specifications and quotes, poster PNG, caption/storyboard, promotional WebM where supported, and device share where supported. |
-| Device-dependent | Browser dictation, read-aloud with a matching device voice, and the optional local camera overlay. Text instructions, sample transcripts and the mannequin remain available. Browser speech recognition may use the browser provider’s service. |
+| Device-dependent | Browser dictation, read-aloud with a matching device voice, and local camera capture for the fitting room. Browser speech recognition may use the browser provider’s service. |
 | Simulated | Synthetic roles and catalogue, reference clip made from an existing still, role-switched order chat, illustrative 3D colours and drape, checkout, dispatch, receipt, reviews and internet call rehearsal. The promotional WebM animates approved product imagery or a labeled demo reference. |
 | Blocked for live use | Lyzr inference needs authorized credentials and agent IDs. Private multi-user messaging and calls need authenticated participant access, media authorization and WebRTC signaling. Real commerce and any automated social publication are outside the local demo. |
 

@@ -1,9 +1,11 @@
 import { createServer } from "node:http";
+import { randomUUID } from "node:crypto";
 import { createReadStream, mkdirSync, statSync } from "node:fs";
 import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { DatabaseSync } from "node:sqlite";
 import { agentDraft } from "./lyzr.mjs";
+import { fitPhoto, fittingBodyLimit, fittingMode, renderFitAd } from "./fitting.mjs";
 import { sourceMatches, validRequirements } from "./sourcing.mjs";
 import JuryRules from "./js/jury-rules.js";
 
@@ -15,9 +17,14 @@ db.exec(`PRAGMA journal_mode = WAL;
     id INTEGER PRIMARY KEY CHECK (id = 1),
     revision INTEGER NOT NULL,
     data TEXT NOT NULL
+  );
+  CREATE TABLE IF NOT EXISTS fitting_ads (
+    id TEXT PRIMARY KEY, listing_id TEXT NOT NULL, created_at INTEGER NOT NULL, video BLOB NOT NULL
   )`);
 const read = db.prepare("SELECT revision, data FROM marketplace WHERE id = 1");
 const version = db.prepare("SELECT revision FROM marketplace WHERE id = 1");
+const saveAd = db.prepare("INSERT INTO fitting_ads (id, listing_id, created_at, video) VALUES (?, ?, ?, ?)");
+const readAd = db.prepare("SELECT video FROM fitting_ads WHERE id = ?");
 const write = db.prepare(`INSERT INTO marketplace (id, revision, data) VALUES (1, 1, ?)
   ON CONFLICT(id) DO UPDATE SET revision = revision + 1, data = excluded.data
   WHERE marketplace.revision = ?
@@ -142,13 +149,13 @@ async function save(req, res) {
   json(res, 200, { revision: result.revision });
 }
 
-async function smallJson(req) {
+async function smallJson(req, limit = 12000) {
   if (req.headers.origin !== `http://${req.headers.host}` ||
       req.headers["content-type"]?.split(";")[0] !== "application/json") return null;
   let body = "";
   for await (const chunk of req) {
     body += chunk;
-    if (body.length > 12000) return null;
+    if (body.length > limit) return null;
   }
   try {
     const parsed = JSON.parse(body);
@@ -169,10 +176,46 @@ const server = createServer(async (req, res) => {
       if (req.method === "PUT") return await save(req, res);
       return json(res, 405, { error: "Method not allowed" });
     }
-    if (["/api/sourcing", "/api/agent"].includes(url.pathname)) {
-      if (req.method !== "POST") return json(res, 405, { error: "Method not allowed" });
-      const input = await smallJson(req);
+    const savedAd = /^\/api\/fitting\/ad\/([0-9a-f-]{36})$/.exec(url.pathname);
+    if (savedAd && (req.method === "GET" || req.method === "HEAD")) {
+      const ad = readAd.get(savedAd[1]);
+      if (!ad) return json(res, 404, { error: "Saved video not found" });
+      res.writeHead(200, {
+        "Content-Type": "video/mp4", "Content-Length": ad.video.length, "Cache-Control": "no-store",
+        "Content-Disposition": 'attachment; filename="loombloom-fitting-ad.mp4"'
+      });
+      return res.end(req.method === "HEAD" ? undefined : ad.video);
+    }
+    if (url.pathname === "/api/fitting/ad" && req.method === "POST") {
+      const input = await smallJson(req, fittingBodyLimit);
       if (!input) return json(res, 400, { error: "Same-origin JSON required" });
+      const cancellation = new AbortController();
+      res.once("close", () => cancellation.abort());
+      let video;
+      try { video = await renderFitAd(input, cancellation.signal); }
+      catch { if (!res.destroyed) json(res, 502, { error: "Could not encode the ad. Check the server's FFmpeg setup." }); return; }
+      if (res.destroyed) return;
+      if (!video) return json(res, 422, { error: "Select a rendered try-on image first." });
+      const id = randomUUID();
+      saveAd.run(id, input.listingId, Date.now(), video);
+      return json(res, 201, { url: "/api/fitting/ad/" + id });
+    }
+    if (["/api/sourcing", "/api/agent", "/api/fitting"].includes(url.pathname)) {
+      if (url.pathname === "/api/fitting" && req.method === "GET") {
+        return json(res, 200, { processing: fittingMode() });
+      }
+      if (req.method !== "POST") return json(res, 405, { error: "Method not allowed" });
+      const fitting = url.pathname === "/api/fitting";
+      const input = await smallJson(req, fitting ? fittingBodyLimit : undefined);
+      if (!input) return json(res, 400, { error: "Same-origin JSON required" });
+      if (fitting) {
+        const cancellation = new AbortController();
+        res.once("close", () => cancellation.abort());
+        const row = read.get();
+        const { status, ...result } = await fitPhoto(input, row ? JSON.parse(row.data).listings : [], cancellation.signal);
+        if (!res.destroyed) json(res, status, result);
+        return;
+      }
       if (url.pathname === "/api/agent") return json(res, 200, await agentDraft(input));
       if (!validRequirements(input)) return json(res, 422, { error: "Invalid sourcing requirements" });
       const row = read.get();
@@ -188,6 +231,7 @@ const server = createServer(async (req, res) => {
     if (!stat?.isFile()) return json(res, 404, { error: "Not found" });
     res.writeHead(200, {
       "Content-Type": assets.get(path.slice(path.lastIndexOf("."))),
+      "Cache-Control": /\.(html|js|css)$/.test(path) ? "no-cache" : "private",
       "Content-Length": stat.size,
       "X-Content-Type-Options": "nosniff"
     });

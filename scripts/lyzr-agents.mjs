@@ -14,21 +14,36 @@ const cases = {
     (fields) => fields.quantity === 10 && fields.budget === 2500 && fields.garment === "saree" &&
       fields.colour?.toLowerCase() === "blue" && fields.deadline === "2099-01-16"]],
   style: [["en", '{"occasion":"festive","colours":["indigo","gold"]}',
-    (fields) => Boolean(fields.palette && fields.rationale)]]
+    (fields) => Boolean(fields.palette && fields.rationale)]],
+  fit: [["en", '{"garment":"saree","haveHeight":true,"haveBust":false,"haveWaist":true,"haveHip":false,"hasSizeChart":false}',
+    (fields) => Boolean(fields.checklist && fields.nextStep) && /blouse/i.test(fields.checklist + fields.nextStep)]],
+  fitad: [["en", '{"garment":"saree","fabric":"cotton","colours":["red","gold"]}',
+    (fields) => Boolean(fields.headline) && /AI try-on/i.test(fields.caption || "")]]
 };
 
 async function create(task) {
-  const key = process.env.LYZR_API_KEY;
-  const provider = process.env.LYZR_PROVIDER_ID;
-  const model = process.env.LYZR_MODEL;
-  const credential = process.env.LYZR_LLM_CREDENTIAL_ID;
-  if (![key, provider, model, credential].every((value) => value?.trim())) {
-    throw new Error("Set the Lyzr API key, provider, model and LLM credential ID in .env first.");
-  }
   const variable = agentIdVariable(task);
   if (process.env[variable]?.trim()) {
     console.log(task + " · existing agent retained");
     return;
+  }
+  const key = process.env.LYZR_API_KEY;
+  let provider = process.env.LYZR_PROVIDER_ID;
+  let model = process.env.LYZR_MODEL;
+  let credential = process.env.LYZR_LLM_CREDENTIAL_ID;
+  const preset = process.env.LYZR_STYLE_AGENT_ID;
+  if (["fit", "fitad"].includes(task) && key && preset && !(provider && model && credential)) {
+    const template = await fetch(lyzrOrigin + "/v3/agents/" + encodeURIComponent(preset), {
+      headers: { "x-api-key": key }, redirect: "error", signal: AbortSignal.timeout(10000)
+    });
+    if (!template.ok) throw new Error("Could not read the configured Lyzr style agent settings.");
+    const source = await template.json();
+    provider ||= source.provider_id;
+    model ||= source.model;
+    credential ||= source.llm_credential_id;
+  }
+  if (![key, provider, model, credential].every((value) => value?.trim())) {
+    throw new Error("Set the Lyzr API key, provider, model and LLM credential ID in .env first.");
   }
   let response;
   try {
@@ -37,14 +52,21 @@ async function create(task) {
       headers: { "x-api-key": key, "Content-Type": "application/json", Accept: "application/json" },
       body: JSON.stringify({
         name: tasks[task].name, description: "LoomBloom " + task + " draft assistant",
+        agent_role: tasks[task].name, agent_goal: tasks[task].instruction, features: [],
         agent_instructions: agentInstructions(tasks[task]), provider_id: provider, model,
-        llm_credential_id: credential, tools: [], store_messages: false, temperature: 0.1
+        llm_credential_id: credential, tools: [], store_messages: false, temperature: 0.1, top_p: 1
       })
     });
   } catch {
     throw new Error("Lyzr creation could not be confirmed. Check Agent Studio before retrying.");
   }
-  if (!response.ok) throw new Error("Lyzr rejected agent creation (HTTP " + response.status + ").");
+  if (!response.ok) {
+    const failure = await response.json().catch(() => null);
+    const fields = Array.isArray(failure?.detail) ? failure.detail
+      .map((issue) => Array.isArray(issue.loc) ? issue.loc.join(".") : "").filter(Boolean) : [];
+    throw new Error("Lyzr rejected agent creation (HTTP " + response.status + ")"
+      + (fields.length ? ": " + fields.join(", ") : "."));
+  }
   const result = await response.json().catch(() => null);
   if (typeof result?.agent_id !== "string" || !/^[a-z0-9_-]{1,128}$/i.test(result.agent_id)) {
     throw new Error("Check Agent Studio for the new agent. Lyzr did not return a usable ID.");
@@ -83,7 +105,7 @@ try {
       if (!await check(name)) process.exitCode = 1;
     }
   } else {
-    throw new Error("Use --check [listing|campaign|sourcing|style] or --create <task>.");
+    throw new Error("Use --check [listing|campaign|sourcing|style|fit|fitad] or --create <task>.");
   }
 } catch (error) {
   console.error(error.message);

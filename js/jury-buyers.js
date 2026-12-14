@@ -8,6 +8,8 @@
   let query = "";
   let queryFilters = {};
   let photoColours = [];
+  const collectionBatchSize = 6;
+  let stopCollectionPaging = () => {};
   const languageNames = { en: "English", kn: "Kannada", te: "Telugu" };
   let buyerLanguage = localStorage.getItem("loombloom.buyer-language") || "en";
   let saved = [];
@@ -39,9 +41,10 @@
     const differences = [];
     if (f.garment && l.garment !== f.garment) differences.push("Different item");
     if (f.region && !normalize(region(l)).includes(normalize(f.region))) differences.push(region(l) ? "Different region" : "Region unknown");
-    if (f.fabric && normalize(l.fabric) !== normalize(f.fabric)) differences.push(l.fabric ? "Different fabric" : "Fabric unknown");
+    if (f.fabric && ![l.fabric, LEX.fabric[l.fabric]?.en].some((value) => normalize(value) === normalize(f.fabric))) differences.push(l.fabric ? "Different fabric" : "Fabric unknown");
     if (f.colour && !l.colours?.some((colour) => normalize(colour) === normalize(f.colour))) differences.push("Different colour");
     if (f.budget && (l.price == null || l.price > f.budget)) differences.push(l.price == null ? "Price unknown" : "Over budget");
+    if (f.styles?.some((style) => !l.styles?.includes(style))) differences.push("Different weave or pattern");
     return differences;
   }
 
@@ -78,6 +81,52 @@
       `<a href="#${role}/${key}" ${key === active ? 'aria-current="page"' : ""}>${text}</a>`).join("")}</nav>`;
   }
 
+  function storyClip(story) {
+    const name = "textile-" + story.listingId;
+    const version = story.hdMotion ? "?v=wan-hd" : "";
+    return `<video class="textile-clip" controls muted playsinline preload="metadata"
+      poster="${name}.jpg" src="${name}.webm${version}" aria-label="Illustrated saree drape: ${esc(story.title)}"></video>`;
+  }
+
+  function featuredStories() {
+    const published = new Set(Store.published().map((listing) => listing.id));
+    const stories = TextileStories.filter((entry) => published.has(entry.listingId));
+    if (!stories.length) return;
+    main.insertAdjacentHTML("beforeend", `<section class="textile-stories" aria-labelledby="textile-heading">
+      <h2 id="textile-heading">Stories behind the weave</h2>
+      <p>See how six sarees drape and move. These animated previews are not product footage.</p>
+      <div class="product-grid">${stories.map((entry) => `<article class="product textile-card">
+        ${storyClip(entry)}
+        <div class="product-copy">
+          <p class="eyebrow">${esc(entry.region)} · ${entry.hdMotion ? "8-sec HD preview" : "8-sec preview"}</p>
+          <h3><button class="text-button" type="button" data-textile-story="${esc(entry.listingId)}">${esc(entry.title)}</button></h3>
+        </div>
+      </article>`).join("")}</div></section>`);
+    for (const button of main.querySelectorAll("[data-textile-story]")) {
+      button.onclick = () => {
+        for (const clip of main.querySelectorAll(".textile-clip")) clip.pause();
+        openTextileStory(stories.find((entry) => entry.listingId === button.dataset.textileStory));
+      };
+    }
+  }
+
+  function openTextileStory(entry) {
+    open(`<article class="textile-reader stack">
+      <div><p class="eyebrow">${esc(entry.region)}</p><h2>${esc(entry.title)}</h2></div>
+      ${entry.paragraphs.map((paragraph) => `<p>${esc(paragraph)}</p>`).join("")}
+      <p class="media-note">Source: <a href="https://en.wikipedia.org/wiki/${encodeURIComponent(entry.article)}"
+        target="_blank" rel="noopener noreferrer">${esc(entry.source)} — Wikipedia</a></p>
+      <div class="actions"><button type="button" id="shop-textile">Buy this saree</button></div>
+    </article>`);
+    $("#shop-textile").onclick = () => {
+      Store.refresh();
+      const listing = Store.published().find((item) => item.id === entry.listingId);
+      if (!listing) return notice("This listing is no longer available.");
+      Store.view(listing.id, "feed");
+      showProduct(listing);
+    };
+  }
+
   function customer(tab = "shop", sharedId) {
     const listing = tab === "shared" && Store.published().find((item) => item.id === sharedId);
     main.innerHTML = title("Customer Shop", "Find your next weave", "Shop sarees and dress materials from the people who made them.")
@@ -97,6 +146,8 @@
       return showProduct(listing);
     }
     if (tab === "foryou") return forYou();
+    Jury.onLeave(() => stopCollectionPaging());
+    featuredStories();
     main.insertAdjacentHTML("beforeend", `<form id="query-form" class="panel stack">
       <label>Search the collection<input name="query" value="${esc(query)}" maxlength="160" placeholder="Try cotton sarees from Karnataka"></label>
       <div class="actions"><button>Search</button><button type="button" class="quiet" id="save-search">Save request</button></div>
@@ -110,7 +161,7 @@
       event.preventDefault();
       query = queryForm.elements.query.value.trim();
       queryFilters = localBrief(query);
-      customerResults();
+      customerResults(true);
     };
     $("#save-search").onclick = () => {
       const text = queryForm.elements.query.value.trim();
@@ -128,7 +179,10 @@
       const input = event.currentTarget;
       const file = input.files[0];
       photoColours = [];
-      if (!file) return customerResults();
+      if (!file) {
+        $("#photo-match").textContent = "";
+        return customerResults();
+      }
       const objectURL = URL.createObjectURL(file);
       try {
         if (!/^image\/(jpeg|png|webp)$/.test(file.type) || file.size > 5000000) throw new Error();
@@ -141,8 +195,9 @@
       } catch {
         if (!input.isConnected || input.files[0] !== file) return;
         $("#photo-match").textContent = "Unable to read this photo.";
+        return customerResults();
       } finally { URL.revokeObjectURL(objectURL); }
-      customerResults();
+      customerResults(true);
     };
     const openFilters = !matchMedia("(max-width: 560px)").matches;
     main.insertAdjacentHTML("beforeend", `<details class="shop-filters" ${openFilters ? "open" : ""}><summary id="filter-summary">Filter the collection</summary><form id="shop-filters" class="panel filter-panel">
@@ -152,22 +207,31 @@
     $("#shop-filters").onsubmit = (event) => {
       event.preventDefault();
       customerFilters = readFilters(event.currentTarget);
-      customerResults();
       if (!openFilters) $(".shop-filters").open = false;
+      customerResults(true);
     };
     $("#style").onclick = stylist;
-    $("#clear-shop").onclick = () => { customerFilters = {}; query = ""; queryFilters = {}; photoColours = []; customer(tab); };
+    $("#clear-shop").onclick = () => {
+      customerFilters = {}; query = ""; queryFilters = {}; photoColours = [];
+      for (const field of $("#shop-filters").querySelectorAll("input, select")) field.value = "";
+      queryForm.elements.query.value = "";
+      $("#buyer-photo").value = "";
+      $("#photo-match").textContent = "";
+      customerResults(true);
+    };
     customerResults();
   }
 
-  function customerResults() {
+  function customerResults(reveal = false) {
+    stopCollectionPaging();
     const results = Store.published().map((l) => {
       const differences = customerDifferences(l, customerFilters);
       if (query) {
-        const direct = [l.title, l.brand].some((value) => normalize(value).includes(normalize(query)));
+        const direct = [l.title, l.brand, region(l), LEX.fabric[l.fabric]?.en]
+          .some((value) => normalize(value).includes(normalize(query)));
         const semantic = direct ? { region: queryFilters.region, budget: queryFilters.budget } : queryFilters;
         const mismatch = customerDifferences(l, semantic);
-        if (!direct && !["garment", "colour", "region", "fabric", "budget"].some((key) => queryFilters[key])) mismatch.push("Different search terms");
+        if (!direct && !["garment", "colour", "region", "fabric", "budget"].some((key) => queryFilters[key]) && !queryFilters.styles?.length) mismatch.push("Different search terms");
         differences.push(...mismatch);
       }
       return { l, differences: [...new Set(differences)], photoFit: photoColours.filter((colour) => l.colours?.includes(colour)).length };
@@ -178,17 +242,67 @@
     const active = Object.values(customerFilters).filter(Boolean).length;
     $("#filter-summary").textContent = active ? `Filter the collection · ${active} active` : "Filter the collection";
     const cards = (list) => list.map(({ l, differences }) => productCard(l, differences, "customer")).join("");
-    root.innerHTML = `<section class="results"><h2>${query || Object.values(customerFilters).some(Boolean) ? "Exact matches" : photoColours.length ? "Photo colour matches first" : "The collection"}</h2>
-      ${exact.length ? `<div class="product-grid">${cards(exact)}</div>` : '<p class="empty">No item meets every filter. Adjust the filters or inspect the alternatives below.</p>'}
-      ${alternatives.length ? `<h2>Alternatives</h2><div class="product-grid">${cards(alternatives.slice(0, 4))}</div>` : ""}</section>`;
+    const paged = exact.length > collectionBatchSize;
+    root.innerHTML = `<section class="results"><h2 tabindex="-1">${query || active ? "Exact matches" : photoColours.length ? "Photo colour matches first" : "The collection"}</h2>
+      <p class="collection-count" role="status"></p>
+      ${exact.length ? `<div class="product-grid exact-products">${cards(exact.slice(0, collectionBatchSize))}</div>` : '<p class="empty">No item matches. Try changing your search or filters.</p>'}
+      ${paged ? '<div class="collection-pager"><button class="quiet" type="button">Load more weaves</button><span class="collection-loading" role="status" hidden>Loading more weaves…</span></div>' : ""}
+      ${alternatives.length ? `<details class="collection-alternatives"><summary>Show alternatives</summary><div class="product-grid">${cards(alternatives.slice(0, 4))}</div></details>` : ""}</section>`;
     bindProducts(root, "customer");
+    const count = $(".collection-count", root);
+    let shown = Math.min(exact.length, collectionBatchSize);
+    const updateCount = () => { count.textContent = exact.length ? `Showing ${shown} of ${exact.length} weaves` : ""; };
+    updateCount();
+    if (paged) pageCollection();
+    if (reveal) {
+      const heading = $("h2", root);
+      heading.focus({ preventScroll: true });
+      heading.scrollIntoView({ block: "start" });
+    }
+
+    function pageCollection() {
+      const pager = $(".collection-pager", root);
+      const grid = $(".exact-products", root);
+      const button = $("button", pager);
+      const status = $(".collection-loading", pager);
+      let frame;
+      const observer = "IntersectionObserver" in window ? new IntersectionObserver((entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) loadMore();
+      }, { rootMargin: "0px 0px 112px 0px" }) : null;
+      function loadMore() {
+        if (frame != null || shown === exact.length) return;
+        observer?.unobserve(pager);
+        button.hidden = true;
+        status.hidden = false;
+        frame = requestAnimationFrame(() => {
+          frame = requestAnimationFrame(() => {
+            frame = null;
+            const batch = exact.slice(shown, shown + collectionBatchSize);
+            grid.insertAdjacentHTML("beforeend", cards(batch));
+            shown += batch.length;
+            bindProducts(grid, "customer");
+            updateCount();
+            status.hidden = true;
+            pager.hidden = shown === exact.length;
+            button.hidden = false;
+            if (!pager.hidden) observer?.observe(pager);
+          });
+        });
+      }
+      button.onclick = loadMore;
+      observer?.observe(pager);
+      stopCollectionPaging = () => {
+        observer?.disconnect();
+        if (frame != null) cancelAnimationFrame(frame);
+      };
+    }
   }
 
   function forYou() {
     const listings = Store.published().filter((item) => saved.some((text) => {
       if ([item.title, item.brand].some((value) => normalize(value).includes(normalize(text)))) return true;
       const filter = localBrief(text);
-      return ["garment", "colour", "region", "fabric", "budget"].some((key) => filter[key]) &&
+      return (["garment", "colour", "region", "fabric", "budget"].some((key) => filter[key]) || filter.styles.length) &&
         customerDifferences(item, filter).length === 0;
     }));
     main.insertAdjacentHTML("beforeend", `<section class="panel"><h2>Saved requests</h2>
@@ -260,7 +374,7 @@
         <button id="customer-sample" class="quiet">Request sample</button>
         ${l.price > 0 && l.stock !== 0 ? '<button id="customer-trial" class="quiet">Request paid trial</button>' : ""}
         ${Object.keys(Store.options(l)).length ? '<button id="customize" class="quiet">Customize</button>' : ""}
-        <button id="mirror" class="quiet">Mirror preview</button><a href="${esc(shared.href)}">Shared listing link</a></div></div></div>`);
+        <button id="mirror" class="quiet">Virtual fitting room</button><a href="${esc(shared.href)}">Shared listing link</a></div></div></div>`);
     if ($("#standard")) $("#standard").onclick = () => {
       Store.refresh();
       const request = Store.recordRequest(Store.listing(l.id), "customer", "standard");
@@ -352,7 +466,7 @@
             `<button type="button" class="quiet swatch" data-zone="${name}" data-value="${esc(value)}" style="--swatch:${zoneColour(value, "#888")}">${esc(label(value))}</button>`).join("")}</div>` : ""}`).join("")}
         <label>Note for the weaver (optional)<textarea id="spec-note" maxlength="600" rows="2">${esc(initial.note)}</textarea></label>
         ${l.image && l.image.kind !== "svg" ? '<details><summary>Annotate product photo</summary><p>Tap the photo to place a pin and add a note.</p><button type="button" class="quiet" id="add-pin">Add center pin</button><div id="annotation"></div></details>' : ""}
-        <button>Send customization request</button><button type="button" class="quiet" id="spec-mirror">Mirror preview</button>
+        <button>Send customization request</button><button type="button" class="quiet" id="spec-mirror">Virtual fitting room</button>
       </form></div>`);
     const form = $("#spec-form");
     const swatches = [...form.querySelectorAll(".swatch")];
@@ -382,51 +496,15 @@
   }
 
   function mirror(l, spec) {
-    let stream;
-    let active = true;
-    const stop = () => { stream?.getTracks().forEach((track) => track.stop()); stream = null; };
-    const colours = spec ? Object.fromEntries(Object.entries(spec).filter(([key]) => !["note", "pins"].includes(key))) : { body: l.colours?.[0], border: l.colours?.[1] };
-    open(`<h2>Mirror preview</h2><p>Illustrative mannequin. The camera stays on this device. This preview cannot measure size or show exact fit.</p>
-      <div class="mirror"><video muted autoplay playsinline hidden id="camera"></video>${garment(colours, 0, l.garment)}</div>
-      <p id="camera-status" role="status">Mannequin preview. Camera is off.</p>
-      <div class="actions"><button id="camera-on">Enable local camera</button><button class="quiet" id="camera-off" hidden>Turn camera off</button><button class="quiet" id="back-item">${spec ? "Back to customization" : "Back to product"}</button></div>`,
-    () => { active = false; stop(); });
-    const video = $("#camera");
-    const start = $("#camera-on");
-    const off = $("#camera-off");
-    const status = $("#camera-status");
-    start.onclick = async () => {
-      start.disabled = true;
-      status.textContent = "Requesting camera permission…";
-      try {
-        const result = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "user" }, audio: false });
-        if (!active || !Jury.modal.open) return result.getTracks().forEach((track) => track.stop());
-        stream = result;
-        video.srcObject = stream;
-        video.hidden = false;
-        off.hidden = false;
-        status.textContent = "Local camera active. The garment is an illustrative overlay.";
-      } catch {
-        if (!active) return;
-        status.textContent = "Camera access was denied or is unavailable. You can keep using the mannequin.";
-        start.disabled = false;
-      }
-    };
-    off.onclick = () => {
-      stop();
-      video.srcObject = null;
-      video.hidden = true;
-      off.hidden = true;
-      start.disabled = false;
-      status.textContent = "Mannequin preview. Camera is off.";
-    };
-    $("#back-item").onclick = () => spec ? showCustom(l, spec) : showProduct(l);
+    Fitting.open(l, () => spec ? showCustom(l, spec) : showProduct(l), Boolean(spec));
   }
 
   function localBrief(value) {
     const text = value.replace(/\b(one|two|three|four|five|six)\s+(days?|weeks?)\b/gi, (_, word, unit) =>
       ["one", "two", "three", "four", "five", "six"].indexOf(word.toLowerCase()) + 1 + " " + unit);
     const parsed = AI.understand(text);
+    const namedFabric = Object.entries(LEX.fabric).find(([, fabric]) =>
+      fabric.en.includes(" ") && normalize(text).includes(fabric.en));
     const places = Store.published().map(region).filter(Boolean).flatMap((place) => [place, ...place.split(",").map((part) => part.trim())]);
     const match = places.sort((a, b) => b.length - a.length).find((place) => normalize(text).includes(normalize(place)));
     const explicitRegion = value.match(/\b(?:from|region:)\s+([\p{L}][\p{L}\s-]{1,70}?)(?=\s+(?:under|up to|for|in \d|in three|in two|in one|by|with)\b|[,.]|$)/iu)?.[1]?.trim();
@@ -438,7 +516,7 @@
     const explicitBudget = text.match(/(?:under|below|up to|max(?:imum)?)\s*₹?\s*([\d,]+)/i)?.[1];
     return {
       garment: /dress materials?/i.test(text) ? "fabric" : parsed.garment, region: match || explicitRegion || "",
-      fabric: parsed.fabric, colour: parsed.colours[0],
+      fabric: namedFabric?.[0] || parsed.fabric, colour: parsed.colours[0], styles: parsed.styles,
       quantity: explicitQuantity ? Number(explicitQuantity) : parsed.quantity,
       budget: explicitBudget ? Number(explicitBudget.replaceAll(",", "")) : parsed.budget, deadline
     };

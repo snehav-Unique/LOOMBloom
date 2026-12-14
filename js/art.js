@@ -121,10 +121,22 @@ const Art = (() => {
 
   function svgUrl(svg) { return "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg); }
 
+  const collectionPreviews = new Set([
+    "l_cotton_yardage", "l_ilkal", "l_ilkal2", "l_ikat", "l_checks",
+    "l_gadwal_checks_small", "l_gadwal_blue_slow", "l_gadwal_blue_premium",
+    "l_kanchi", "l_jamdani", "l_mangalagiri", "l_tussar"
+  ]);
+
+  function collectionPreview(l) {
+    return l.image?.kind !== "upload" && collectionPreviews.has(l.id)
+      ? `collection-${l.id}.jpg` : null;
+  }
+
   /* Returns an element showing the listing's picture. */
   function imageEl(l, cls = "") {
     const img = l.image || { kind: "svg" };
-    if (img.kind === "photo") {
+    const preview = collectionPreview(l);
+    if (img.kind === "photo" && !preview) {
       const d = document.createElement("div");
       d.className = `pic ${cls}`;
       d.setAttribute("role", "img");
@@ -137,7 +149,13 @@ const Art = (() => {
     const el = document.createElement("img");
     el.className = `pic ${cls}`;
     el.alt = l.title;
-    el.src = img.kind === "upload" ? img.data : svgUrl(garmentSVG(l));
+    if (preview) {
+      el.width = 408;
+      el.height = 306;
+      el.src = preview;
+    } else {
+      el.src = img.kind === "upload" ? img.data : svgUrl(garmentSVG(l));
+    }
     return el;
   }
 
@@ -370,5 +388,5 @@ const Art = (() => {
     };
   }
 
-  return { garmentSVG, svgUrl, imageEl, loadDrawable, drawCover, drawPoster, videoAd, hex, roundRect };
+  return { garmentSVG, svgUrl, imageEl, collectionPreview, loadDrawable, drawCover, drawPoster, videoAd, hex, roundRect };
 })();

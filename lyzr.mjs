@@ -31,6 +31,16 @@ export const tasks = {
     name: "LoomBloom Style",
     instruction: "Suggest a comma-separated palette using exact names from the supplied colours array. Use the selected occasion and explain the pairing briefly. Never infer fit, identity, body measures, or fabric behavior.",
     schema: { palette: 150, rationale: 300 }
+  },
+  fit: {
+    name: "LoomBloom Saree Fit Guide",
+    instruction: "Explain the fit checks needed for an unstitched saree and a separate blouse. The input reports which measurements the shopper has, not their values or photo. A generated drape is visual only. Do not infer measurements, body shape, garment dimensions or a size. Point out missing measurements and ask the shopper to confirm blouse sizing, available saree length and blouse-piece details with the weaver. Keep it brief and practical.",
+    schema: { checklist: 450, nextStep: 240 }
+  },
+  fitad: {
+    name: "LoomBloom Fitting Ad Copy",
+    instruction: "Write a short headline and caption for a five-second portrait saree ad made from an AI try-on still. Use only the listing facts supplied. Make no fit, fabric provenance, availability or quality guarantees. State in the caption that this is an AI try-on preview, not product footage. Do not ask for personal photos or measurements.",
+    schema: { headline: 75, caption: 260 }
   }
 };
 
