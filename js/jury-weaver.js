@@ -259,6 +259,12 @@
           ${Object.entries(facts).map(([name, text]) => `<label>${text}<input name="${name}" ${numericFacts.includes(name) ? `type="number" min="${name === "stock" ? 0 : 1}" max="10000000"` : 'maxlength="100"'} placeholder="Unknown" value="${esc(d[name])}"></label>`).join("")}
         </div>
         <label>Artisan story (optional)<textarea rows="3" name="story" maxlength="700" placeholder="Add your own words or leave blank">${esc(d.story)}</textarea></label>
+        <div class="stack">
+          <label>Story video (optional)<input type="file" id="story-video" accept="video/mp4,video/webm,video/quicktime,video/ogg"></label>
+          <small>Share a short video about how you started your weaving business, or tell the story behind this weave. Shoppers can watch it separately from the product video.</small>
+          <p id="story-video-status" role="status">${draft.storyVideo ? "Story video attached." : ""}</p>
+          <div><button type="button" class="quiet" id="remove-story-video" ${draft.storyVideo ? "" : "hidden"}>Remove story video</button></div>
+        </div>
         <details><summary>Review translations</summary><div class="stack">
           <small>Check these drafts against any changes you made to the listing facts.</small>
           ${["english", "kannada", "telugu"].map((name, i) => `<label>${label(name)}<textarea name="${name}" rows="2" maxlength="700" lang="${["en", "kn", "te"][i]}">${esc(d[name])}</textarea></label>`).join("")}
@@ -271,6 +277,42 @@
         <div class="actions"><button type="submit">Review complete draft</button><button class="quiet" type="button" id="back">Back to description</button></div>
       </form></section>`);
     const form = $("#edit-form");
+    const storyVideoInput = $("#story-video");
+    const storyStatus = $("#story-video-status");
+    const removeStoryVideo = $("#remove-story-video");
+    const reviewButton = form.querySelector('[type="submit"]');
+    let videoVersion = 0;
+    storyVideoInput.onchange = async () => {
+      const file = storyVideoInput.files[0];
+      if (!file) return;
+      const version = ++videoVersion;
+      reviewButton.disabled = true;
+      removeStoryVideo.hidden = false;
+      storyStatus.textContent = "Checking story video…";
+      try {
+        const video = await readFile(file, false);
+        if (!form.isConnected || version !== videoVersion) return;
+        draft.storyVideo = video;
+        storyStatus.textContent = "Story video attached.";
+      } catch (error) {
+        if (!form.isConnected || version !== videoVersion) return;
+        storyVideoInput.value = "";
+        storyStatus.textContent = error.message + (draft.storyVideo ? " The previous story video is still attached." : "");
+      } finally {
+        if (form.isConnected && version === videoVersion) {
+          removeStoryVideo.hidden = !draft.storyVideo;
+          reviewButton.disabled = false;
+        }
+      }
+    };
+    removeStoryVideo.onclick = () => {
+      videoVersion++;
+      delete draft.storyVideo;
+      storyVideoInput.value = "";
+      storyStatus.textContent = "Story video removed.";
+      removeStoryVideo.hidden = true;
+      reviewButton.disabled = false;
+    };
     form.elements.allow.onchange = () => { $("#limits").hidden = !form.elements.allow.checked; };
     const capture = () => {
       const data = formValues(form);
@@ -283,6 +325,7 @@
     $("#back").onclick = () => { capture(); draft.step = 0; render("new", true); };
     form.onsubmit = (event) => {
       event.preventDefault();
+      if (reviewButton.disabled) return;
       capture();
       if ([...Object.values(d), ...Object.values(draft.options).flat()].some(Store.hasContact)) return notice("Remove contact details before continuing.");
       if (draft.allow && !Object.keys(draft.options).length) return notice("Add at least one allowed option.");
@@ -302,6 +345,7 @@
       title: d.title, garment: d.garment, fabric: d.fabric, colours: d.colour ? [d.colour.toLowerCase()] : [],
       region: d.region, price: d.price, stock: d.stock, minQty: d.minQty, leadDays: d.leadDays, capacity: d.capacity,
       story: d.story, translations: { English: d.english, Kannada: d.kannada, Telugu: d.telugu },
+      ...(draft.storyVideo ? { storyVideo: draft.storyVideo } : {}),
       options: draft.allow ? draft.options : {}, image: draft.image, video: draft.video, sample: draft.video === sampleVideo,
       createdAt: Date.now(), published: true, styles: [], stats: { views: {}, samples: 0, trials: 0 }
     };
@@ -314,7 +358,9 @@
       <div class="detail-grid">${media(l)}<div>
         <h3>${esc(l.title)}</h3><p>${label(l.garment)}</p>
         <dl class="facts">${Object.entries(facts).map(([key, name]) => `<div><dt>${esc(name)}</dt><dd>${esc(d[key] ?? "Unknown") || "Unknown"}</dd></div>`).join("")}</dl>
-        <p>${d.story ? esc(d.story) : "No artisan story included."}</p>
+        ${d.story ? `<p>${esc(d.story)}</p>` : ""}
+        ${l.storyVideo ? `<video controls playsinline preload="none" aria-label="Story video preview" src="${esc(l.storyVideo)}"></video>` : ""}
+        ${!d.story && !l.storyVideo ? "<p>No artisan story included.</p>" : ""}
         <details><summary>Translations</summary>${Object.entries(l.translations).map(([key, value]) => `<p><strong>${key}</strong> ${esc(value) || "Omitted"}</p>`).join("")}</details>
         <p>${draft.allow ? Object.entries(l.options).map(([key, value]) => esc(label(key) + " · " + value.join(", "))).join("<br>") : "Customization off"}</p>
       </div></div>

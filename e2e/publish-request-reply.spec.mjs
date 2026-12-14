@@ -20,10 +20,12 @@ test("publish, find, request a customization and read the weaver reply", async (
   await page.getByLabel("Craft region").fill("Ilkal, Karnataka");
   await page.getByLabel("Unit price").fill("2175");
   await page.getByLabel("Lead time").fill("13");
+  if (isMobile) await page.getByLabel("Story video (optional)").setInputFiles("sample-product.webm");
   await page.getByLabel("Allow customization").check();
   await page.locator('[name="option-border"]').fill("gold, maroon");
   await button("Review complete draft").click();
-  await expect.poll(() => page.locator("video").evaluate((video) => video.videoWidth)).toBeGreaterThan(0);
+  await expect.poll(() => page.locator("video").first().evaluate((video) => video.videoWidth)).toBeGreaterThan(0);
+  if (isMobile) await expect(page.getByLabel("Story video preview")).toBeVisible();
   await page.getByLabel("I approve these details and the media").check();
   await button("Approve & publish").click();
   await expect(page.getByRole("heading", { name: "Published to the marketplace" })).toBeVisible();
@@ -41,6 +43,14 @@ test("publish, find, request a customization and read the weaver reply", async (
   const dialog = page.getByRole("dialog");
   await expect(dialog).toContainText("₹2,175");
   await expect(dialog).toContainText("13 days lead time");
+  if (isMobile) {
+    await dialog.getByText("Watch the weaver’s story", { exact: true }).click();
+    const storyVideo = dialog.getByLabel("Weaver’s story video");
+    await expect(storyVideo).toBeVisible();
+    await expect(storyVideo).toHaveAttribute("src", /^data:video\/webm;base64,/);
+    await storyVideo.evaluate((video) => { video.preload = "metadata"; video.load(); });
+    await expect.poll(() => storyVideo.evaluate((video) => video.videoWidth)).toBeGreaterThan(0);
+  }
   await button("Customize").click();
   await dialog.getByRole("button", { name: "Maroon", exact: true }).click();
   await dialog.getByLabel("Note for the weaver").fill(notes);

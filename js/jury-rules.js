@@ -15,9 +15,11 @@ const JuryRules = (() => {
     return /\b[^\s@]+@[^\s@]+\.[a-z]{2,}\b|(?<![\d,₹])(?:\+?\d[ .()-]?){10,15}(?![\d,])/iu.test(String(text || ""));
   }
 
+  const isUploadedVideo = (video) => typeof video === "string" &&
+    /^data:video\/(?:webm|mp4|quicktime|ogg);base64,[A-Za-z0-9+/=]+$/.test(video);
+
   function hasProductVideo(listing) {
-    return listing?.video === "sample-product.webm" ||
-      typeof listing?.video === "string" && /^data:video\/(?:webm|mp4|quicktime|ogg);base64,[A-Za-z0-9+/=]+$/.test(listing.video);
+    return listing?.video === "sample-product.webm" || isUploadedVideo(listing?.video);
   }
 
   function validPins(pins) {
@@ -26,7 +28,7 @@ const JuryRules = (() => {
       typeof pin.note === "string" && pin.note.trim() && pin.note.length <= 160 && !hasContact(pin.note));
   }
 
-  return { options, validSpec, hasContact, hasProductVideo, validPins };
+  return { options, validSpec, hasContact, hasProductVideo, isUploadedVideo, validPins };
 })();
 
 if (typeof module !== "undefined") module.exports = JuryRules;

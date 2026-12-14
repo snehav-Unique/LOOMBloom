@@ -130,6 +130,10 @@ async function save(req, res) {
   if ((version.get()?.revision || 0) !== revision) return stateResponse(res, 409);
   const prior = read.get();
   const oldData = prior ? JSON.parse(prior.data) : null;
+  if (data.listings.some((listing) => listing?.storyVideo !== undefined &&
+      !JuryRules.isUploadedVideo(listing.storyVideo))) {
+    return json(res, 422, { error: "Invalid story video" });
+  }
   if (oldData) {
     const oldListings = new Map(oldData.listings.map((listing) => [listing.id, listing]));
     for (const listing of data.listings) {

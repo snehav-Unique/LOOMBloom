@@ -110,19 +110,19 @@
     }
   }
 
-  function openTextileStory(entry) {
+  function openTextileStory(entry, fromProduct = false) {
     open(`<article class="textile-reader stack">
       <div><p class="eyebrow">${esc(entry.region)}</p><h2>${esc(entry.title)}</h2></div>
       ${entry.paragraphs.map((paragraph) => `<p>${esc(paragraph)}</p>`).join("")}
       <p class="media-note">Source: <a href="https://en.wikipedia.org/wiki/${encodeURIComponent(entry.article)}"
         target="_blank" rel="noopener noreferrer">${esc(entry.source)} — Wikipedia</a></p>
-      <div class="actions"><button type="button" id="shop-textile">Buy this saree</button></div>
+      <div class="actions"><button type="button" id="shop-textile">${fromProduct ? "Back to product" : "Buy this saree"}</button></div>
     </article>`);
     $("#shop-textile").onclick = () => {
       Store.refresh();
       const listing = Store.published().find((item) => item.id === entry.listingId);
       if (!listing) return notice("This listing is no longer available.");
-      Store.view(listing.id, "feed");
+      if (!fromProduct) Store.view(listing.id, "feed");
       showProduct(listing);
     };
   }
@@ -353,28 +353,34 @@
     };
   }
 
-  function story(l) {
+  function story(l, textile) {
     const entry = Store.stories(l.weaverId).find((item) => item.listingId === l.id);
-    if (!l.story && !entry) return "";
-    return `<details class="story"><summary>Read the weaver’s story</summary>
-      ${l.story ? `<p>${esc(l.story)}</p>` : `<h3>${esc(entry.title)}</h3>${entry.demo ? "<p class='media-note'>Sample artisan story</p>" : ""}
-        ${Store.storyChapters.map((key) => `<p>${esc(entry[key])}</p>`).join("")}`}</details>`;
+    const video = JuryRules.isUploadedVideo(l.storyVideo) ? l.storyVideo : "";
+    if (!l.story && !entry && !video && !textile) return "";
+    return `<details class="story"><summary class="story-trigger">${video ? "Watch the weaver’s story" : "Read the weaver’s story"}</summary>
+      ${l.story ? `<p>${esc(l.story)}</p>` : entry ? `<h3>${esc(entry.title)}</h3>${entry.demo ? "<p class='media-note'>Sample artisan story</p>" : ""}
+        ${Store.storyChapters.map((key) => `<p>${esc(entry[key])}</p>`).join("")}` : ""}
+      ${video ? `<video controls playsinline preload="none" aria-label="Weaver’s story video" src="${esc(video)}"></video>` : ""}
+      ${textile ? '<div class="actions"><button type="button" class="quiet" id="read-textile-story">Read the textile story</button></div>' : ""}
+      </details>`;
   }
 
   function showProduct(l) {
+    const textile = TextileStories.find((entry) => entry.listingId === l.id);
     const translations = Object.entries(l.translations || {}).filter(([, text]) => text);
     const shared = new URL("/#/c/" + encodeURIComponent(l.id), location.href);
     open(`<div class="detail-grid">${media(l)}<div class="stack">
       <div><p class="eyebrow">${esc(region(l) || "Region unknown")}</p><h2>${esc(l.title)}</h2><p>${esc(l.brand)} · ${esc(label(l.fabric))}</p></div>
       ${buyerLanguage !== "en" ? `<p lang="${esc(buyerLanguage)}">${esc(translatedTitle(l))}</p>` : ""}
       <strong class="detail-price">${esc(rupees(l.price))}</strong>
-      <p>Stock ${esc(l.stock ?? "unknown")} · ${l.leadDays ? esc(l.leadDays) + " days lead time" : "Lead time unknown"}</p>${story(l)}
+      <p>Stock ${esc(l.stock ?? "unknown")} · ${l.leadDays ? esc(l.leadDays) + " days lead time" : "Lead time unknown"}</p>${story(l, textile)}
       ${translations.length ? `<details><summary>Listing translations</summary>${translations.map(([key, value]) => `<p><strong>${esc(key)}</strong> ${esc(value)}</p>`).join("")}</details>` : ""}
       <div class="actions">${l.price > 0 && l.stock !== 0 ? '<button id="standard">Order one · demo</button>' : ""}
         <button id="customer-sample" class="quiet">Request sample</button>
         ${l.price > 0 && l.stock !== 0 ? '<button id="customer-trial" class="quiet">Request paid trial</button>' : ""}
         ${Object.keys(Store.options(l)).length ? '<button id="customize" class="quiet">Customize</button>' : ""}
         <button id="mirror" class="quiet">Virtual fitting room</button><a href="${esc(shared.href)}">Shared listing link</a></div></div></div>`);
+    if (textile) $("#read-textile-story").onclick = () => openTextileStory(textile, true);
     if ($("#standard")) $("#standard").onclick = () => {
       Store.refresh();
       const request = Store.recordRequest(Store.listing(l.id), "customer", "standard");

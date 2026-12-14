@@ -27,6 +27,13 @@ test("customer stories have playable clips and open the matching order page", as
     await dialog.getByRole("button", { name: "Buy this saree" }).click();
     await expect(dialog.getByRole("link", { name: "Shared listing link" })).toHaveAttribute("href", new RegExp("#/c/" + listingId + "$"));
     await expect(dialog.getByRole("button", { name: /Order one/ })).toBeVisible();
+    if (listingId === "l_ilkal") {
+      await dialog.getByText("Read the weaver’s story", { exact: true }).click();
+      await dialog.getByRole("button", { name: "Read the textile story" }).click();
+      await expect(dialog.getByRole("heading", { name: title })).toBeVisible();
+      await dialog.getByRole("button", { name: "Back to product" }).click();
+      await expect(dialog.getByRole("button", { name: /Order one/ })).toBeVisible();
+    }
     await page.keyboard.press("Escape");
     await expect(dialog).not.toBeVisible();
   }
