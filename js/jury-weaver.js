@@ -28,6 +28,11 @@
   let activeSpeech;
   let statusText = "";
 
+  function t(key, values = {}) {
+    const locale = draft.lang === "kn" ? 0 : draft.lang === "te" ? 1 : -1;
+    return (WeaverCopy[key]?.[locale] || key).replace(/\{(\w+)\}/g, (_, name) => values[name] ?? "");
+  }
+
   function voiceStatus(message) {
     statusText = message;
     const status = $("#voice-status");
@@ -38,16 +43,16 @@
     if (draft.step < 0 || draft.muted) return;
     const synth = window.speechSynthesis;
     const language = languages[draft.lang];
-    if (!synth) return voiceStatus("Read-aloud is unavailable. Step instructions are shown above.");
+    if (!synth) return voiceStatus(t("Read-aloud is unavailable. Step instructions are shown above."));
     const voice = synth.getVoices().find((entry) =>
       entry.lang.toLowerCase().split(/[-_]/)[0] === draft.lang && (draft.lang === "en" || entry.localService));
-    if (!voice) return voiceStatus("This device has no matching voice available. Read the step instructions above.");
+    if (!voice) return voiceStatus(t("This device has no matching voice available. Read the step instructions above."));
     synth.cancel();
     activeSpeech = new SpeechSynthesisUtterance(language.instructions[draft.step]);
     activeSpeech.lang = language.locale;
     activeSpeech.voice = voice;
     activeSpeech.onerror = (event) => {
-      if (!["canceled", "interrupted"].includes(event.error)) voiceStatus("Read-aloud failed. The step instructions are shown above.");
+      if (!["canceled", "interrupted"].includes(event.error)) voiceStatus(t("Read-aloud failed. The step instructions are shown above."));
     };
     voiceStatus("");
     synth.speak(activeSpeech);
@@ -66,7 +71,7 @@
       return;
     }
     const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-    if (!Recognition) return voiceStatus("Speech recognition is unavailable. Type or use the sample transcript.");
+    if (!Recognition) return voiceStatus(t("Speech recognition is unavailable. Type or use the sample transcript."));
     window.speechSynthesis?.cancel();
     recognition = new Recognition();
     recognition.lang = languages[draft.lang].locale;
@@ -77,26 +82,27 @@
       transcript.value = [original, event.results[0][0].transcript].filter(Boolean).join(" ");
       draft.transcript = transcript.value;
     };
-    recognition.onerror = () => voiceStatus("Microphone permission or speech recognition failed. Type or use the sample transcript.");
+    const listening = t("Listening in {language}…", { language: languages[draft.lang].name });
+    recognition.onerror = () => voiceStatus(t("Microphone permission or speech recognition failed. Type or use the sample transcript."));
     recognition.onend = () => {
       recognition = null;
-      button.textContent = "Record description";
-      if (statusText.startsWith("Listening")) voiceStatus("Recording ended. You can edit the transcript.");
+      button.textContent = t("Record description");
+      if (statusText === listening) voiceStatus(t("Recording ended. You can edit the transcript."));
     };
     try {
       recognition.start();
-      button.textContent = "Stop recording";
-      voiceStatus("Listening in " + languages[draft.lang].name + "…");
+      button.textContent = t("Stop recording");
+      voiceStatus(listening);
     } catch {
       stopRecognition();
-      voiceStatus("Could not start the microphone. Type or use the sample transcript.");
+      voiceStatus(t("Could not start the microphone. Type or use the sample transcript."));
     }
   }
 
   function chooseLanguage() {
-    main.insertAdjacentHTML("beforeend", `<section class="panel studio"><h2>Choose your speaking language</h2>
+    main.insertAdjacentHTML("beforeend", `<section class="panel studio"><h2>${t("Choose your speaking language")}</h2>
       <div class="language-picks">${Object.entries(languages).map(([code, item]) => `<button data-language="${code}" lang="${code}">${item.start}</button>`).join("")}</div>
-      <p class="muted">Read-aloud uses a matching device voice when available. You can also type.</p></section>`);
+      <p class="muted">${t("Read-aloud uses a matching device voice when available. You can also type.")}</p></section>`);
     for (const button of main.querySelectorAll("[data-language]")) button.onclick = () => {
       draft.lang = button.dataset.language;
       draft.step = 0;
@@ -122,7 +128,7 @@
       const photo = new Image();
       photo.src = data;
       try { await photo.decode(); }
-      catch { throw new Error("Unable to open this photo. Choose a valid JPG, PNG or WebP image."); }
+      catch { throw new Error(t("Unable to open this photo. Choose a valid JPG, PNG or WebP image.")); }
     } else {
       const video = document.createElement("video");
       video.preload = "metadata";
@@ -135,7 +141,7 @@
       });
       video.removeAttribute("src");
       video.load();
-      if (!playable) throw new Error("This browser could not play that clip. Try MP4 or WebM.");
+      if (!playable) throw new Error(t("This browser could not play that clip. Try MP4 or WebM."));
     }
     return data;
   }
@@ -176,21 +182,21 @@
   }
 
   function describe() {
-    main.insertAdjacentHTML("beforeend", `<section class="panel studio"><h2>Describe your weave</h2>
+    main.insertAdjacentHTML("beforeend", `<section class="panel studio"><h2>${t("Describe your weave")}</h2>
       <form id="describe-form" class="stack">
-        <div class="actions"><button id="dictate" type="button">Record description</button><button id="sample-text" class="quiet" type="button">Use sample transcript</button></div>
-        <small>Speech recognition uses your browser’s service and may send audio to that provider.</small>
-        <label>Editable transcript<textarea id="transcript" required maxlength="1800" rows="4" lang="${draft.lang}">${esc(draft.transcript)}</textarea></label>
+        <div class="actions"><button id="dictate" type="button">${t("Record description")}</button><button id="sample-text" class="quiet" type="button">${t("Use sample transcript")}</button></div>
+        <small>${t("Speech recognition uses your browser’s service and may send audio to that provider.")}</small>
+        <label>${t("Editable transcript")}<textarea id="transcript" required maxlength="1800" rows="4" lang="${draft.lang}">${esc(draft.transcript)}</textarea></label>
         <div class="form-grid">
-          <label>Product photo<input type="file" id="photo" accept="image/jpeg,image/png,image/webp"></label>
-          <label>Product video<input type="file" id="clip" accept="video/mp4,video/webm,video/quicktime,video/ogg"></label>
-          <label>Record clip on phone<input type="file" id="camera-clip" accept="video/*" capture="environment"></label>
+          <label>${t("Product photo")}<input type="file" id="photo" accept="image/jpeg,image/png,image/webp"></label>
+          <label>${t("Product video")}<input type="file" id="clip" accept="video/mp4,video/webm,video/quicktime,video/ogg"></label>
+          <label>${t("Record clip on phone")}<input type="file" id="camera-clip" accept="video/*" capture="environment"></label>
         </div>
-        <button type="button" id="sample-media" class="quiet">Attach demo photo and clip</button>
-        <p id="media-status" role="status">${draft.video ? (draft.video === sampleVideo ? "Demo media attached." : "Product video attached.") : "A playable product video is required."} ${draft.image ? "Photo attached." : ""}</p>
-        <small>Use fictional or demo-cleared media. Approved uploads become visible to all local demo roles.</small>
-        <label class="check"><input type="checkbox" id="agent-consent" ${draft.consent ? "checked" : ""}> Allow Lyzr to process this transcript. Use product details only.</label>
-        <button type="submit">Generate editable draft</button>
+        <button type="button" id="sample-media" class="quiet">${t("Attach demo photo and clip")}</button>
+        <p id="media-status" role="status">${draft.video ? (draft.video === sampleVideo ? t("Demo media attached.") : t("Product video attached.")) : t("A playable product video is required.")} ${draft.image ? t("Photo attached.") : ""}</p>
+        <small>${t("Use fictional or demo-cleared media. Approved uploads become visible to all local demo roles.")}</small>
+        <label class="check"><input type="checkbox" id="agent-consent" ${draft.consent ? "checked" : ""}> ${t("Allow Lyzr to process this transcript. Use product details only.")}</label>
+        <button type="submit">${t("Generate editable draft")}</button>
         <p id="draft-status" role="status"></p>
       </form></section>`);
     const form = $("#describe-form");
@@ -204,7 +210,7 @@
       mediaVersions.clip++;
       draft.image = { kind: "photo", src: "collection.jpg", crop: 0 };
       draft.video = sampleVideo;
-      $("#media-status").textContent = "Demo photo and reference clip attached.";
+      $("#media-status").textContent = t("Demo photo and reference clip attached.");
     };
     for (const [selector, isPhoto] of [["#photo", true], ["#clip", false], ["#camera-clip", false]]) {
       $(selector).onchange = async (event) => {
@@ -213,37 +219,37 @@
         const key = isPhoto ? "photo" : "clip";
         const version = ++mediaVersions[key];
         loading++;
-        $("#media-status").textContent = "Checking media…";
+        $("#media-status").textContent = t("Checking media…");
         try {
           const data = await readFile(file, isPhoto);
           if (version !== mediaVersions[key] || !form.isConnected) return;
           if (isPhoto) draft.image = { kind: "upload", data };
           else draft.video = data;
-          $("#media-status").textContent = (isPhoto ? "Photo" : "Playable product video") + " attached.";
+          $("#media-status").textContent = t(isPhoto ? "Photo attached." : "Playable product video attached.");
         } catch (error) {
-          if (form.isConnected && version === mediaVersions[key]) $("#media-status").textContent = error.message || "Could not read media.";
+          if (form.isConnected && version === mediaVersions[key]) $("#media-status").textContent = error.message || t("Could not read media.");
         } finally { loading--; }
       };
     }
     form.onsubmit = async (event) => {
       event.preventDefault();
-      if (loading) return notice("Wait for the media check to finish.");
-      if (!draft.video) return notice("Attach a playable product video or the demo clip.");
+      if (loading) return notice(t("Wait for the media check to finish."));
+      if (!draft.video) return notice(t("Attach a playable product video or the demo clip."));
       stopRecognition();
       draft.transcript = $("#transcript").value.trim();
-      if (!draft.transcript) return notice("Enter a product description first.");
-      if (Store.hasContact(draft.transcript)) return notice("Remove contact details from the product description.");
+      if (!draft.transcript) return notice(t("Enter a product description first."));
+      if (Store.hasContact(draft.transcript)) return notice(t("Remove contact details from the product description."));
       draft.consent = $("#agent-consent").checked;
       const submit = form.querySelector("[type=submit]");
       submit.disabled = true;
-      $("#draft-status").textContent = "Preparing your draft…";
+      $("#draft-status").textContent = t("Preparing your draft…");
       const fallback = localFields(draft.transcript);
       const response = draft.consent ? await draftAgent("listing", draft.transcript, draft.lang) : { mode: "demo", reason: "Local draft selected" };
       if (!form.isConnected) return;
       draft.fields = response.mode === "live"
         ? { ...response.fields, garment: response.fields.garment || fallback.garment }
         : fallback;
-      draft.source = response.mode === "live" ? "Live Lyzr draft" : "Demo · " + response.reason;
+      draft.source = response.mode === "live" ? t("Live Lyzr draft") : draft.lang === "en" ? "Demo · " + response.reason : t("Local draft");
       draft.step = 1;
       render("new", true);
     };
@@ -251,30 +257,30 @@
 
   function edit() {
     const d = draft.fields;
-    main.insertAdjacentHTML("beforeend", `<section class="panel studio"><h2>Check your listing</h2><p class="muted">${esc(draft.source)}. Empty facts will be shown as unknown.</p>
+    main.insertAdjacentHTML("beforeend", `<section class="panel studio"><h2>${t("Check your listing")}</h2><p class="muted">${esc(draft.source)}. ${t("Empty facts will be shown as unknown.")}</p>
       <form id="edit-form" class="stack">
-        <label>Listing title<input name="title" required maxlength="100" value="${esc(d.title)}"></label>
+        <label>${t("Listing title")}<input name="title" required maxlength="100" value="${esc(d.title)}"></label>
         <div class="form-grid">
-          <label>Item<select name="garment" required><option value="">Choose an item</option>${Store.catalogueTypes.map((kind) => `<option value="${kind}" ${d.garment === kind ? "selected" : ""}>${label(kind)}</option>`).join("")}</select></label>
-          ${Object.entries(facts).map(([name, text]) => `<label>${text}<input name="${name}" ${numericFacts.includes(name) ? `type="number" min="${name === "stock" ? 0 : 1}" max="10000000"` : 'maxlength="100"'} placeholder="Unknown" value="${esc(d[name])}"></label>`).join("")}
+          <label>${t("Item")}<select name="garment" required><option value="">${t("Choose an item")}</option>${Store.catalogueTypes.map((kind) => `<option value="${kind}" ${d.garment === kind ? "selected" : ""}>${t(label(kind))}</option>`).join("")}</select></label>
+          ${Object.entries(facts).map(([name, text]) => `<label>${t(text)}<input name="${name}" ${numericFacts.includes(name) ? `type="number" min="${name === "stock" ? 0 : 1}" max="10000000"` : 'maxlength="100"'} placeholder="${t("Unknown")}" value="${esc(d[name])}"></label>`).join("")}
         </div>
-        <label>Artisan story (optional)<textarea rows="3" name="story" maxlength="700" placeholder="Add your own words or leave blank">${esc(d.story)}</textarea></label>
+        <label>${t("Artisan story (optional)")}<textarea rows="3" name="story" maxlength="700" placeholder="${t("Add your own words or leave blank")}">${esc(d.story)}</textarea></label>
         <div class="stack">
-          <label>Story video (optional)<input type="file" id="story-video" accept="video/mp4,video/webm,video/quicktime,video/ogg"></label>
-          <small>Share a short video about how you started your weaving business, or tell the story behind this weave. Shoppers can watch it separately from the product video.</small>
-          <p id="story-video-status" role="status">${draft.storyVideo ? "Story video attached." : ""}</p>
-          <div><button type="button" class="quiet" id="remove-story-video" ${draft.storyVideo ? "" : "hidden"}>Remove story video</button></div>
+          <label>${t("Story video (optional)")}<input type="file" id="story-video" accept="video/mp4,video/webm,video/quicktime,video/ogg"></label>
+          <small>${t("Share a short video about how you started your weaving business, or tell the story behind this weave. Shoppers can watch it separately from the product video.")}</small>
+          <p id="story-video-status" role="status">${draft.storyVideo ? t("Story video attached.") : ""}</p>
+          <div><button type="button" class="quiet" id="remove-story-video" ${draft.storyVideo ? "" : "hidden"}>${t("Remove story video")}</button></div>
         </div>
-        <details><summary>Review translations</summary><div class="stack">
-          <small>Check these drafts against any changes you made to the listing facts.</small>
-          ${["english", "kannada", "telugu"].map((name, i) => `<label>${label(name)}<textarea name="${name}" rows="2" maxlength="700" lang="${["en", "kn", "te"][i]}">${esc(d[name])}</textarea></label>`).join("")}
+        <details><summary>${t("Review translations")}</summary><div class="stack">
+          <small>${t("Check these drafts against any changes you made to the listing facts.")}</small>
+          ${["english", "kannada", "telugu"].map((name, i) => `<label>${t(label(name))}<textarea name="${name}" rows="2" maxlength="700" lang="${["en", "kn", "te"][i]}">${esc(d[name])}</textarea></label>`).join("")}
         </div></details>
-        <label class="check"><input type="checkbox" name="allow" ${draft.allow ? "checked" : ""}> Allow customization</label>
-        <fieldset id="limits" ${draft.allow ? "" : "hidden"}><legend>Allowed options</legend>
-          <p class="muted">Separate options with commas. For body, border and pallu, use colour names such as gold, maroon or indigo.</p>
-          <div class="form-grid">${zones.map((zone) => `<label>${label(zone)}<input name="option-${zone}" maxlength="140" value="${esc(draft.options?.[zone]?.join(", "))}"></label>`).join("")}</div>
+        <label class="check"><input type="checkbox" name="allow" ${draft.allow ? "checked" : ""}> ${t("Allow customization")}</label>
+        <fieldset id="limits" ${draft.allow ? "" : "hidden"}><legend>${t("Allowed options")}</legend>
+          <p class="muted">${t("Separate options with commas. For body, border and pallu, use colour names such as gold, maroon or indigo.")}</p>
+          <div class="form-grid">${zones.map((zone) => `<label>${t(label(zone))}<input name="option-${zone}" maxlength="140" value="${esc(draft.options?.[zone]?.join(", "))}"></label>`).join("")}</div>
         </fieldset>
-        <div class="actions"><button type="submit">Review complete draft</button><button class="quiet" type="button" id="back">Back to description</button></div>
+        <div class="actions"><button type="submit">${t("Review complete draft")}</button><button class="quiet" type="button" id="back">${t("Back to description")}</button></div>
       </form></section>`);
     const form = $("#edit-form");
     const storyVideoInput = $("#story-video");
@@ -288,16 +294,16 @@
       const version = ++videoVersion;
       reviewButton.disabled = true;
       removeStoryVideo.hidden = false;
-      storyStatus.textContent = "Checking story video…";
+      storyStatus.textContent = t("Checking story video…");
       try {
         const video = await readFile(file, false);
         if (!form.isConnected || version !== videoVersion) return;
         draft.storyVideo = video;
-        storyStatus.textContent = "Story video attached.";
+        storyStatus.textContent = t("Story video attached.");
       } catch (error) {
         if (!form.isConnected || version !== videoVersion) return;
         storyVideoInput.value = "";
-        storyStatus.textContent = error.message + (draft.storyVideo ? " The previous story video is still attached." : "");
+        storyStatus.textContent = error.message + (draft.storyVideo ? " " + t("The previous story video is still attached.") : "");
       } finally {
         if (form.isConnected && version === videoVersion) {
           removeStoryVideo.hidden = !draft.storyVideo;
@@ -309,7 +315,7 @@
       videoVersion++;
       delete draft.storyVideo;
       storyVideoInput.value = "";
-      storyStatus.textContent = "Story video removed.";
+      storyStatus.textContent = t("Story video removed.");
       removeStoryVideo.hidden = true;
       reviewButton.disabled = false;
     };
@@ -327,10 +333,10 @@
       event.preventDefault();
       if (reviewButton.disabled) return;
       capture();
-      if ([...Object.values(d), ...Object.values(draft.options).flat()].some(Store.hasContact)) return notice("Remove contact details before continuing.");
-      if (draft.allow && !Object.keys(draft.options).length) return notice("Add at least one allowed option.");
+      if ([...Object.values(d), ...Object.values(draft.options).flat()].some(Store.hasContact)) return notice(t("Remove contact details before continuing."));
+      if (draft.allow && !Object.keys(draft.options).length) return notice(t("Add at least one allowed option."));
       if (draft.allow && ["body", "border", "pallu"].some((zone) => draft.options[zone]?.some((value) => !Jury.swatchColour(value)))) {
-        return notice("Use colour names such as gold, maroon or indigo for swatch options.");
+        return notice(t("Use colour names such as gold, maroon or indigo for swatch options."));
       }
       draft.step = 2;
       render("new", true);
@@ -354,31 +360,31 @@
   function review() {
     const l = listing();
     const d = draft.fields;
-    main.insertAdjacentHTML("beforeend", `<section class="panel studio"><h2>Approve your listing</h2>
+    main.insertAdjacentHTML("beforeend", `<section class="panel studio"><h2>${t("Approve your listing")}</h2>
       <div class="detail-grid">${media(l)}<div>
-        <h3>${esc(l.title)}</h3><p>${label(l.garment)}</p>
-        <dl class="facts">${Object.entries(facts).map(([key, name]) => `<div><dt>${esc(name)}</dt><dd>${esc(d[key] ?? "Unknown") || "Unknown"}</dd></div>`).join("")}</dl>
+        <h3>${esc(l.title)}</h3><p>${t(label(l.garment))}</p>
+        <dl class="facts">${Object.entries(facts).map(([key, name]) => `<div><dt>${esc(t(name))}</dt><dd>${esc(d[key] ?? t("Unknown")) || t("Unknown")}</dd></div>`).join("")}</dl>
         ${d.story ? `<p>${esc(d.story)}</p>` : ""}
-        ${l.storyVideo ? `<video controls playsinline preload="none" aria-label="Story video preview" src="${esc(l.storyVideo)}"></video>` : ""}
-        ${!d.story && !l.storyVideo ? "<p>No artisan story included.</p>" : ""}
-        <details><summary>Translations</summary>${Object.entries(l.translations).map(([key, value]) => `<p><strong>${key}</strong> ${esc(value) || "Omitted"}</p>`).join("")}</details>
-        <p>${draft.allow ? Object.entries(l.options).map(([key, value]) => esc(label(key) + " · " + value.join(", "))).join("<br>") : "Customization off"}</p>
+        ${l.storyVideo ? `<video class="studio-story-video" controls playsinline preload="none" aria-label="${t("Story video preview")}" src="${esc(l.storyVideo)}"></video>` : ""}
+        ${!d.story && !l.storyVideo ? `<p>${t("No artisan story included.")}</p>` : ""}
+        <details><summary>${t("Translations")}</summary>${Object.entries(l.translations).map(([key, value]) => `<p><strong>${t(key)}</strong> ${esc(value) || t("Omitted")}</p>`).join("")}</details>
+        <p>${draft.allow ? Object.entries(l.options).map(([key, value]) => esc(t(label(key)) + " · " + value.join(", "))).join("<br>") : t("Customization off")}</p>
       </div></div>
-      <details><summary>Preview promotion kit</summary>
-        <div class="detail-grid"><canvas id="poster" role="img" aria-label="Draft promotion poster"></canvas>
-          <div><h3>Caption</h3><p>${esc(captionFor(l))}</p><h3>Reel storyboard</h3><p>${esc(storyboardFor(l))}</p></div>
+      <details><summary>${t("Preview promotion kit")}</summary>
+        <div class="detail-grid"><canvas id="poster" role="img" aria-label="${t("Draft promotion poster")}"></canvas>
+          <div><h3>${t("Caption")}</h3><p>${esc(captionFor(l))}</p><h3>${t("Reel storyboard")}</h3><p>${esc(storyboardFor(l))}</p></div>
         </div>
       </details>
       <form id="approval" class="stack">
-        <label class="check"><input type="checkbox" required> I approve these details and the media for the demo marketplace.</label>
-        <div class="actions"><button type="submit">Approve &amp; publish</button><button class="quiet" type="button" id="back">Edit details</button></div>
+        <label class="check"><input type="checkbox" required> ${t("I approve these details and the media for the demo marketplace.")}</label>
+        <div class="actions"><button type="submit">${t("Approve &amp; publish")}</button><button class="quiet" type="button" id="back">${t("Edit details")}</button></div>
       </form></section>`);
     void makePoster($("#poster"), l);
     $("#back").onclick = () => { draft.step = 1; render("new", true); };
     $("#approval").onsubmit = (event) => {
       event.preventDefault();
       if (!JuryRules.hasProductVideo(l) || !Store.publish({ ...l, approvedAt: Date.now() })) {
-        return notice("Could not publish. Check media and available storage.");
+        return notice(t("Could not publish. Check media and available storage."));
       }
       draft.published = l;
       draft.step = 3;
@@ -419,25 +425,26 @@
   }
 
   function captionFor(l) {
-    return [l.title, l.brand, l.region, l.price == null ? "Ask for price" : rupees(l.price), l.sample ? "Demo listing" : ""].filter(Boolean).join(" · ");
+    return [l.title, l.brand, l.region, l.price == null ? t("Ask for price") : rupees(l.price), l.sample ? t("Demo listing") : ""].filter(Boolean).join(" · ");
   }
 
   function storyboardFor(l) {
-    const source = l.image ? "Open with the supplied photo or first seconds of the product clip." : "Open with the first seconds of the product clip.";
-    return "1. " + source + "\n2. Show visible fabric details from the same clip.\n3. End on the listing title and approved price, or invite the buyer to ask the weaver.";
+    const source = t(l.image ? "Open with the supplied photo or first seconds of the product clip." : "Open with the first seconds of the product clip.");
+    return [source, t("Show visible fabric details from the same clip."),
+      t("End on the listing title and approved price, or invite the buyer to ask the weaver.")].map((step, index) => (index + 1) + ". " + step).join("\n");
   }
 
   async function kit(l = draft.published, useAgent = Boolean(draft.consent)) {
     const defaultCaption = captionFor(l);
     const defaultStoryboard = storyboardFor(l);
-    main.insertAdjacentHTML("beforeend", `<section class="panel studio"><h2>Published to the marketplace</h2><p>${esc(l.title)} is available in the Customer Shop and Boutique Desk.</p>
-      <h3>Promotion kit</h3><p class="muted">Share the poster through your device, or download it for Instagram Stories or WhatsApp Status.</p>
-      <div class="detail-grid"><canvas id="poster" role="img" aria-label="Promotion poster preview"></canvas>
-        <div class="stack"><label>Caption<textarea id="caption" rows="4">${esc(defaultCaption)}</textarea></label>
-        <label>Reel storyboard<textarea id="storyboard" rows="6">${esc(defaultStoryboard)}</textarea></label>
-        <span id="kit-status" role="status">Demo · local promotion kit</span>
-        <div class="actions"><button id="save-poster" disabled>Download poster</button><button class="quiet" id="save-video">Download promotional video</button><button class="quiet" id="save-copy">Download caption and storyboard</button><button class="quiet" id="share-kit" disabled>Share kit</button></div>
-        <p id="video-export-status" role="status"></p><a href="#/c/${encodeURIComponent(l.id)}">Open shared listing</a></div>
+    main.insertAdjacentHTML("beforeend", `<section class="panel studio"><h2>${t("Published to the marketplace")}</h2><p>${esc(t("{title} is available in the Customer Shop and Boutique Desk.", { title: l.title }))}</p>
+      <h3>${t("Promotion kit")}</h3><p class="muted">${t("Share the poster through your device, or download it for Instagram Stories or WhatsApp Status.")}</p>
+      <div class="detail-grid"><canvas id="poster" role="img" aria-label="${t("Promotion poster preview")}"></canvas>
+        <div class="stack"><label>${t("Caption")}<textarea id="caption" rows="4">${esc(defaultCaption)}</textarea></label>
+        <label>${t("Reel storyboard")}<textarea id="storyboard" rows="6">${esc(defaultStoryboard)}</textarea></label>
+        <span id="kit-status" role="status">${t("Demo · local promotion kit")}</span>
+        <div class="actions"><button id="save-poster" disabled>${t("Download poster")}</button><button class="quiet" id="save-video">${t("Download promotional video")}</button><button class="quiet" id="save-copy">${t("Download caption and storyboard")}</button><button class="quiet" id="share-kit" disabled>${t("Share kit")}</button></div>
+        <p id="video-export-status" role="status"></p><a href="#/c/${encodeURIComponent(l.id)}">${t("Open shared listing")}</a></div>
       </div></section>`);
     const canvas = $("#poster");
     const save = $("#save-poster");
@@ -448,7 +455,7 @@
     const videoStatus = $("#video-export-status");
     videoButton.onclick = async () => {
       videoButton.disabled = true;
-      videoStatus.textContent = "Rendering the promotional video. Keep this tab open.";
+      videoStatus.textContent = t("Rendering the promotional video. Keep this tab open.");
       const ad = Art.videoAd(document.createElement("canvas"), l, { name: l.title }, draft.lang,
         Branding.template(Store.weaver(l.weaverId)?.branding?.template));
       try {
@@ -456,9 +463,9 @@
         const video = await ad.record();
         if (!video.size) throw new Error();
         download(video, "loombloom-promotion.webm");
-        videoStatus.textContent = "Promotional video downloaded.";
+        videoStatus.textContent = t("Promotional video downloaded.");
       } catch {
-        videoStatus.textContent = "This browser could not export the video. You can download the storyboard.";
+        videoStatus.textContent = t("This browser could not export the video. You can download the storyboard.");
       } finally {
         ad.stop();
         videoButton.disabled = false;
@@ -470,14 +477,14 @@
     if (useAgent) {
       const approved = JSON.stringify({ title: l.title, fabric: l.fabric, region: l.region, price: l.price,
         sample: l.sample, hasPhoto: Boolean(l.image), hasVideo: Boolean(l.video) });
-      $("#kit-status").textContent = "Preparing campaign copy…";
+      $("#kit-status").textContent = t("Preparing campaign copy…");
       const response = await draftAgent("campaign", approved, draft.lang);
       if (!canvas.isConnected) return;
       if (response.mode === "live") {
         if (caption.value === defaultCaption && response.fields.caption) caption.value = response.fields.caption;
         if (storyboard.value === defaultStoryboard && response.fields.storyboard) storyboard.value = response.fields.storyboard;
         if (response.fields.headline) blob = await makePoster(canvas, l, response.fields.headline);
-        if (canvas.isConnected) $("#kit-status").textContent = "Live Lyzr · campaign copy";
+        if (canvas.isConnected) $("#kit-status").textContent = t("Live Lyzr · campaign copy");
       } else $("#kit-status").textContent = "Demo · " + response.reason;
     }
     if (!blob || !canvas.isConnected) return;
@@ -502,13 +509,13 @@
   function brand() {
     const maker = Store.weaver() || Store.weaver("w_sharada");
     const selected = Branding.template(maker.branding?.template);
-    main.insertAdjacentHTML("beforeend", `<section class="panel studio"><h2>Your brand</h2><p>Publishing as <strong>${esc(maker.brand)}</strong></p>
-      <form id="brand-form" class="stack"><label>Demo brand name<input name="brand" required maxlength="80" value="${esc(maker.brand)}"></label>
-        <label>Promotion style<select name="style">${Object.entries(Branding.templates).map(([id, item]) =>
+    main.insertAdjacentHTML("beforeend", `<section class="panel studio"><h2>${t("Your brand")}</h2><p>Publishing as <strong>${esc(maker.brand)}</strong></p>
+      <form id="brand-form" class="stack"><label>${t("Demo brand name")}<input name="brand" required maxlength="80" value="${esc(maker.brand)}"></label>
+        <label>${t("Promotion style")}<select name="style">${Object.entries(Branding.templates).map(([id, item]) =>
           `<option value="${id}" ${item === selected ? "selected" : ""}>${esc(item.name)}</option>`).join("")}</select></label>
-        <button>Save brand</button></form>
-      <h3>Published collections</h3>${Store.byWeaver(maker.id).filter((item) => item.published).map((item) =>
-        `<p>${esc(item.title)} <button class="quiet" data-kit="${esc(item.id)}">Open promotion kit</button></p>`).join("") || "<p>Your approved listings will appear here.</p>"}</section>`);
+        <button>${t("Save brand")}</button></form>
+      <h3>${t("Published collections")}</h3>${Store.byWeaver(maker.id).filter((item) => item.published).map((item) =>
+        `<p>${esc(item.title)} <button class="quiet" data-kit="${esc(item.id)}">${t("Open promotion kit")}</button></p>`).join("") || "<p>Your approved listings will appear here.</p>"}</section>`);
     const form = $("#brand-form");
     form.onsubmit = (event) => {
       event.preventDefault();
@@ -532,40 +539,42 @@
 
   function results() {
     const records = Store.state.messages.filter((request) => Array.isArray(request.thread));
-    main.insertAdjacentHTML("beforeend", `<section class="panel studio"><h2>Listing results</h2>
+    main.insertAdjacentHTML("beforeend", `<section class="panel studio"><h2>${t("Listing results")}</h2>
       ${Store.published().filter((item) => records.some((request) => request.listingId === item.id) || item.approvedAt).map((item) => {
         const requests = records.filter((request) => request.listingId === item.id);
         const count = (kind) => requests.filter((request) => request.type === kind).length;
         return `<article class="result-entry"><h3>${esc(item.title)}</h3><dl class="facts">
-          <div><dt>Sample requests</dt><dd>${count("sample")}</dd></div><div><dt>Paid trials</dt><dd>${count("trial")}</dd></div>
-          <div><dt>Customization requests</dt><dd>${count("custom")}</dd></div>
-          <div><dt>Replies and quotes</dt><dd>${requests.filter((request) =>
+          <div><dt>${t("Sample requests")}</dt><dd>${count("sample")}</dd></div><div><dt>${t("Paid trials")}</dt><dd>${count("trial")}</dd></div>
+          <div><dt>${t("Customization requests")}</dt><dd>${count("custom")}</dd></div>
+          <div><dt>${t("Replies and quotes")}</dt><dd>${requests.filter((request) =>
             (request.quote && !["standard", "trial"].includes(request.type)) || request.thread.some((entry) => entry.role === "weaver")).length}</dd></div>
-          <div><dt>Shared-link views</dt><dd>${item.stats?.views?.link || 0}</dd></div></dl></article>`;
+          <div><dt>${t("Shared-link views")}</dt><dd>${item.stats?.views?.link || 0}</dd></div></dl></article>`;
       }).join("") || "<p>Publish a listing or receive a request to see results.</p>"}</section>`);
   }
 
   function render(tab = "new", narrate = false) {
     const active = ["inbox", "brand", "results"].includes(tab) ? tab : "new";
-    Jury.onLeave(() => { stopRecognition(); window.speechSynthesis?.cancel(); });
-    main.innerHTML = title("Weaver Studio", "Bring your weave to market", "List as " + (Store.weaver()?.brand || "Sharada Handlooms") + " and handle requests for the demo weavers.")
-      + `<nav class="tabs" aria-label="Weaver Studio">${Object.entries({ new: "Listing Studio", brand: "Brand", inbox: "Requests", results: "Results" }).map(([key, text]) =>
-        `<a href="#weaver/${key}" ${key === active ? 'aria-current="page"' : ""}>${text}</a>`).join("")}</nav>`;
+    main.lang = draft.lang;
+    Jury.onLeave(() => { main.removeAttribute("lang"); stopRecognition(); window.speechSynthesis?.cancel(); });
+    main.innerHTML = title(t("Weaver Studio"), t("Bring your weave to market"),
+      t("List as {brand} and handle requests for the demo weavers.", { brand: Store.weaver()?.brand || "Sharada Handlooms" }))
+      + `<nav class="tabs" aria-label="${t("Weaver Studio")}">${Object.entries({ new: "Listing Studio", brand: "Brand", inbox: "Requests", results: "Results" }).map(([key, text]) =>
+        `<a href="#weaver/${key}" ${key === active ? 'aria-current="page"' : ""}>${t(text)}</a>`).join("")}</nav>`;
     if (active === "inbox") return Jury.renderRequests("weaver");
     if (active === "brand") return brand();
     if (active === "results") return results();
     if (draft.step < 0) return chooseLanguage();
     const lang = languages[draft.lang];
-    main.insertAdjacentHTML("beforeend", `<section class="step-guide" aria-label="Listing progress">
-        <ol>${["Describe", "Edit", "Review", "Publish"].map((step, index) => `<li ${index === draft.step ? 'aria-current="step"' : ""}>${step}</li>`).join("")}</ol>
+    main.insertAdjacentHTML("beforeend", `<section class="step-guide" aria-label="${t("Listing progress")}">
+        <ol>${["Describe", "Edit", "Review", "Publish"].map((step, index) => `<li ${index === draft.step ? 'aria-current="step"' : ""}>${t(step)}</li>`).join("")}</ol>
         <p lang="${draft.lang}">${lang.instructions[draft.step]}</p>
-        <div class="actions"><button class="quiet" id="replay">Replay</button><button class="quiet" id="mute">${draft.muted ? "Unmute" : "Mute"}</button><button class="quiet" id="change-language">${draft.step === 3 ? "New listing" : "Change language"}</button></div>
+        <div class="actions"><button class="quiet" id="replay">${t("Replay")}</button><button class="quiet" id="mute">${draft.muted ? t("Unmute") : t("Mute")}</button><button class="quiet" id="change-language">${draft.step === 3 ? t("New listing") : t("Change language")}</button></div>
         <p id="voice-status" class="muted" role="status"></p>
       </section>`);
-    $("#replay").onclick = () => { draft.muted = false; $("#mute").textContent = "Mute"; speak(); };
+    $("#replay").onclick = () => { draft.muted = false; $("#mute").textContent = t("Mute"); speak(); };
     $("#mute").onclick = () => {
       draft.muted = !draft.muted;
-      $("#mute").textContent = draft.muted ? "Unmute" : "Mute";
+      $("#mute").textContent = draft.muted ? t("Unmute") : t("Mute");
       if (draft.muted) window.speechSynthesis?.cancel(); else speak();
     };
     $("#change-language").onclick = () => {
