@@ -86,7 +86,6 @@
 
   function bindProducts(root, role) {
     for (const button of root.querySelectorAll("[data-product]")) button.onclick = () => {
-      Store.refresh();
       const listing = Store.published().find((item) => item.id === button.dataset.product);
       if (listing && role === "customer") {
         Store.view(listing.id, location.hash.includes("foryou") ? "feed" : "search");
@@ -139,7 +138,6 @@
       <div class="actions"><button type="button" id="shop-textile">${fromProduct ? "Back to product" : "Buy this saree"}</button></div>
     </article>`);
     $("#shop-textile").onclick = () => {
-      Store.refresh();
       const listing = Store.published().find((item) => item.id === entry.listingId);
       if (!listing) return notice("This listing is no longer available.");
       if (!fromProduct) Store.view(listing.id, "feed");
@@ -444,14 +442,25 @@
       </details>`;
   }
 
+  function units(l, n) {
+    return l.garment === "fabric" ? (n === 1 ? "metre" : "metres") : (n === 1 ? "piece" : "pieces");
+  }
+
   function showProduct(l) {
+    const limit = Math.min(100, l.stock ?? 100);
+    const canBuy = Store.session()?.role === "customer" && l.price > 0 && limit > 0;
     const textile = TextileStories.find((entry) => entry.listingId === l.id);
     const translations = Object.entries(l.translations || {}).filter(([, text]) => text);
     const shared = new URL("/#/c/" + encodeURIComponent(l.id), location.href);
     open(`<div class="detail-grid">${media(l)}<div class="stack">
       <div><p class="eyebrow">${esc(region(l) || "Region unknown")}</p><h2>${esc(l.title)}</h2><p>${esc(l.brand)} · ${esc(label(l.fabric))}</p></div>
       ${buyerLanguage !== "en" ? `<p lang="${esc(buyerLanguage)}">${esc(translatedTitle(l))}</p>` : ""}
-      <strong class="detail-price">${esc(rupees(l.price))}</strong>
+      <strong class="detail-price">${esc(rupees(l.price))} per ${units(l,1)}</strong>
+      ${canBuy ? `<div class="stack"><label for="order-qty">Quantity (${units(l,2)})</label>
+        <div class="order-count"><button type="button" class="quiet" id="qty-less" aria-label="Decrease quantity">−</button>
+        <input type="number" inputmode="numeric" id="order-qty" min="1" max="${limit}" value="1" required>
+        <button type="button" class="quiet" id="qty-more" aria-label="Increase quantity">+</button>
+        <strong id="order-total" aria-live="polite"></strong></div></div>` : ""}
       <p>Stock ${esc(l.stock ?? "unknown")} · ${l.leadDays ? esc(l.leadDays) + " days lead time" : "Lead time unknown"}</p>${story(l, textile)}
       ${translations.length ? `<details><summary>Listing translations</summary>${translations.map(([key, value]) => `<p><strong>${esc(key)}</strong> ${esc(value)}</p>`).join("")}</details>` : ""}
       <div class="actions">${l.price > 0 && l.stock !== 0 ? '<button id="standard">Order one</button>' : ""}
@@ -467,11 +476,33 @@
       }
     }
     if (textile) $("#read-textile-story").onclick = () => openTextileStory(textile, true);
-    if ($("#standard")) $("#standard").onclick = () => {
-      Store.refresh();
-      const request = Store.recordRequest(Store.listing(l.id), "customer", "standard");
-      if (request) openRequest(request.id, "customer"); else notice("This item is unavailable for standard checkout.");
-    };
+    if (canBuy) {
+      const qty = $("#order-qty"), buy = $("#standard"), less = $("#qty-less"), more = $("#qty-more");
+      function recalc() {
+        const n = qty.valueAsNumber;
+        less.disabled = !(n > 1);
+        more.disabled = !(n < limit);
+        buy.disabled = !qty.validity.valid;
+        $("#order-total").textContent = buy.disabled ? "Enter 1 to "+limit : "Total "+rupees(l.price*n);
+        buy.textContent = n === 1 && l.garment !== "fabric" ? "Order one" : "Order now";
+      }
+      less.onclick = () => { qty.stepDown(); recalc(); };
+      more.onclick = () => { qty.stepUp(); recalc(); };
+      qty.oninput = recalc;
+      recalc();
+      buy.onclick = async () => {
+        if (!qty.reportValidity() || buy.disabled) return;
+        buy.disabled = qty.disabled = less.disabled = more.disabled = true;
+        buy.textContent = "Preparing order…";
+        const request = await Store.recordRequest(Store.listing(l.id), "customer", "standard",
+          {requirements:{quantity:qty.valueAsNumber}});
+        if (!buy.isConnected || !Jury.modal.open) return;
+        if (request) return openRequest(request.id,"customer");
+        qty.disabled = false;
+        recalc();
+        notice("Could not save this order. Check availability and try again.");
+      };
+    }
     if ($("#customize")) $("#customize").onclick = () => showCustom(l);
     if ($("#customer-sample")) $("#customer-sample").onclick = () => quantityRequest(l, "sample");
     if ($("#customer-trial")) $("#customer-trial").onclick = () => quantityRequest(l, "trial");
@@ -490,11 +521,10 @@
     const total = () => { if (trial) $("#trial-total").textContent = "Demo total " + rupees(l.price * Number(form.elements.quantity.value)); };
     form.oninput = total;
     total();
-    form.onsubmit = (event) => {
+    form.onsubmit = async (event) => {
       event.preventDefault();
       const data = formValues(form);
-      Store.refresh();
-      const request = Store.recordRequest(Store.listing(l.id), "customer", type, { note: data.note, requirements: { quantity: number(data.quantity) } });
+      const request = await Store.recordRequest(Store.listing(l.id), "customer", type, { note: data.note, requirements: { quantity: number(data.quantity) } });
       if (request) openRequest(request.id, "customer");
       else notice("Could not send. Check quantity, availability, and contact details.");
     };
@@ -575,10 +605,9 @@
     $("#rotation").oninput = preview;
     bindAnnotation(form, l, pins);
     $("#spec-mirror").onclick = () => mirror(l, { ...readSpec(), note: $("#spec-note").value, pins });
-    form.onsubmit = (event) => {
+    form.onsubmit = async (event) => {
       event.preventDefault();
-      Store.refresh();
-      const request = Store.recordRequest(Store.listing(l.id), "customer", "custom", {
+      const request = await Store.recordRequest(Store.listing(l.id), "customer", "custom", {
         spec: readSpec(), note: $("#spec-note").value, pins
       });
       if (request) openRequest(request.id, "customer");
@@ -720,11 +749,10 @@
       catch { notice("Shortlist is available until this page closes."); }
       $("#shortlist").textContent = shortlist.has(l.id) ? "Remove from shortlist" : "Shortlist portfolio";
     };
-    $("#source-request").onsubmit = (event) => {
+    $("#source-request").onsubmit = async (event) => {
       event.preventDefault();
       const input = formValues(event.currentTarget);
-      Store.refresh();
-      const request = Store.recordRequest(Store.listing(l.id), "boutique", event.submitter?.value, {
+      const request = await Store.recordRequest(Store.listing(l.id), "boutique", event.submitter?.value, {
         note: input.note, requirements: { ...boutiqueFilters }
       });
       if (request) openRequest(request.id, "boutique"); else notice("Could not send the request.");
@@ -740,19 +768,20 @@
     const requests = relevant(role);
     main.insertAdjacentHTML("beforeend", `<section id="request-list" class="results"><h2>${role === "weaver" ? "Weaver inbox" : "Requests and orders"}</h2>
       ${requests.length ? `<div class="request-list">${requests.map((r) => `<article class="panel request-row">
-        <div><p class="eyebrow">${esc(types[r.type])}</p><h3>${esc(Store.listing(r.listingId)?.title || "Listing")}</h3></div>
+        <div><p class="eyebrow">${esc(types[r.type])}</p><h3>${esc(Store.listing(r.listingId)?.title || "Listing")}</h3>${r.type === "standard" ? `<p>${r.requirements?.quantity || 1} ${units(Store.listing(r.listingId),r.requirements?.quantity || 1)} · ${rupees(r.quote.amount)}</p>` : ""}</div>
         <span class="tag">${esc(statuses[r.status])}</span><button class="quiet" data-request="${esc(r.id)}">Open request</button>
       </article>`).join("")}</div>` : '<p class="empty">No requests yet. New requests appear here after they are sent.</p>'}</section>`);
     for (const button of main.querySelectorAll("[data-request]")) button.onclick = () => openRequest(button.dataset.request, role);
   }
 
   function openRequest(id, role) {
-    Store.refresh();
     const r = relevant(role).find((item) => item.id === id);
     if (!r) return notice("This request is unavailable.");
     const l = Store.listing(r.listingId);
     const pending = ["requested", "clarifying", "quoted"].includes(r.status);
     const summary = Object.entries(r.requirements || {}).filter(([, value]) => value);
+    const count = r.requirements?.quantity || 1;
+    const orderLine = r.type === "standard" ? count+" "+units(l,count)+" × "+rupees(r.quote.amount/count) : "";
     const buyer = role !== "weaver";
     const sampleSeller = Store.weaver(r.weaverId)?.seeded;
     const action = (id, text) => `<button class="quiet" data-update="${id}">${text}</button>`;
@@ -761,6 +790,7 @@
       <section class="panel stack" role="status"><strong>${["paid","dispatched","completed"].includes(r.status) ? "Order confirmed" : r.status==="accepted" ? "Review your order" : "Request recorded"} · LB-${esc(r.id.slice(4,14).toUpperCase())}</strong>
       <p>${esc(new Date(r.at).toLocaleString("en-IN"))} · ${sampleSeller ? "Sample seller" : "Independent weaver"}</p>
       <p>Walkthrough only. No money is collected and no parcel will be sent.</p></section>
+      ${orderLine ? `<p>${esc(orderLine)}</p>` : ""}
       ${r.paymentMethod ? `<p class="quote-line">Simulated payment successful · ${esc(r.paymentMethod)} · ${esc(rupees(r.quote.amount))}</p>` : ""}
       ${r.note ? `<p>${esc(r.note)}</p>` : ""}
       ${r.spec ? `<div class="detail-grid small-preview">${garment(r.spec.zones, 0, l?.garment)}
@@ -768,7 +798,7 @@
         <dl class="facts">${Object.entries(r.spec.zones).map(([key, value]) => `<div><dt>${esc(label(key))}</dt><dd>${esc(value)}</dd></div>`).join("")}</dl></div></div>` : ""}
       ${l && r.spec?.pins?.length ? `<section class="request-annotation"><h3>Annotated product photo</h3>${markedPhoto(l, r.spec.pins)}
         <ol>${r.spec.pins.map((pin) => `<li>${esc(pin.note)}</li>`).join("")}</ol></section>` : ""}
-      ${summary.length ? `<dl class="facts">${summary.map(([key, value]) => `<div><dt>${esc(fields[key] || key)}</dt><dd>${esc(key === "garment" ? label(value) : value)}</dd></div>`).join("")}</dl>` : ""}
+      ${summary.length && !orderLine ? `<dl class="facts">${summary.map(([key, value]) => `<div><dt>${esc(fields[key] || key)}</dt><dd>${esc(key === "garment" ? label(value) : value)}</dd></div>`).join("")}</dl>` : ""}
       ${r.quote ? `<p class="quote-line"><strong>${esc(rupees(r.quote.amount))}</strong> · ${r.quote.days ? esc(r.quote.days) + " days" : "ETA unknown"} · Quote v${esc(r.quote.version)}</p>` : ""}
       ${!buyer && pending ? `<form class="stack" id="quote-form"><h3>Reply with a quote</h3><div class="form-grid">
         <label>Total (₹)<input type="number" name="amount" required min="1" max="10000000"></label>
@@ -792,9 +822,18 @@
           <button type="button" id="rehearse" class="quiet">Internet call rehearsal</button></div></form>
         <div id="call-status" role="status"></div>
       </section>`);
-    const update = (kind, input = {}) => {
-      Store.refresh();
-      if (!Store.updateRequest(id, role, kind, input)) return notice("The request changed or could not be saved. Reopen it and try again.");
+    const update = async (kind, input = {}) => {
+      const marker = body.querySelector("h2");
+      if (marker.dataset.saving) return;
+      marker.dataset.saving = "true";
+      notice("Saving…");
+      const saved = await Store.updateRequest(id, role, kind, input);
+      if (!marker.isConnected || !Jury.modal.open) {
+        if (saved) window.dispatchEvent(new Event("loombloom:updated"));
+        return;
+      }
+      delete marker.dataset.saving;
+      if (!saved) return notice("The request changed or could not be saved. Reopen it and try again.");
       const currentList = $("#request-list");
       if (currentList) {
         currentList.remove();
@@ -812,6 +851,7 @@
         <p class="eyebrow">LoomBloom · Demo checkout</p>
         <h2 id="payment-title">Pay ${esc(rupees(r.quote.amount))}</h2>
         <div><strong>${esc(l.title)}</strong><p>${esc(l.brand)} · LB-${esc(id.slice(4,14).toUpperCase())}</p></div>
+        <strong>${esc(orderLine)}</strong>
         <label>Payment method<select name="method"><option>Demo UPI</option><option>Demo card · 4242</option></select></label>
         <p class="media-note">Simulation only. No money will leave your account.</p>
         <button type="submit">Simulate payment · ${esc(rupees(r.quote.amount))}</button>

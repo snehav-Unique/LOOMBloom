@@ -221,6 +221,10 @@ const Jury = (() => {
   });
   window.addEventListener("loombloom:updated", () => {
     connection();
+    if (!modal.open && location.hash.replace("#/","#") === "#weaver/results" && Store.session()?.role==="weaver") {
+      renderers.weaver("results");
+      return;
+    }
     if (!modal.open && $("#request-list")) {
       $("#request-list").remove();
       Jury.renderRequests(Store.session().role);

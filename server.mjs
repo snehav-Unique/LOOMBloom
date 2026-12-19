@@ -81,7 +81,9 @@ function validDemoRequests(before, after) {
           (!isPositiveInteger(quantity) || quantity > 100)) return false;
       if (request.type === "standard") {
         if (request.status !== "accepted" || !isPositiveInteger(listing.price) || listing.stock === 0 ||
-            quote?.amount !== listing.price || quote.version !== 1) return false;
+            !isPositiveInteger(quantity ?? 1) || (quantity ?? 1) > 100 ||
+            (Number.isInteger(listing.stock) && (quantity ?? 1) > listing.stock) ||
+            !isPositiveInteger(quote?.amount) || quote.amount !== listing.price * (quantity ?? 1) || quote.version !== 1) return false;
       } else if (request.type === "trial") {
         if (request.status !== "accepted" || !isPositiveInteger(listing.price) || quote?.amount !== listing.price * quantity ||
             quote.version !== 1 || (Number.isInteger(listing.stock) && quantity > listing.stock)) return false;

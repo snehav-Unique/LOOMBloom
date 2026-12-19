@@ -99,14 +99,16 @@ const Fitting = (() => {
     open(`<section class="fitting stack">
       <div><p class="eyebrow">${esc(listing.title)}</p><h2>Virtual fitting room</h2>
       <p>${saree ? "Show your shoulders for a half-body drape. Tilt down to follow your hips and legs. For a rendered photo, use a full-length shot." :
-        "This is unstitched yardage. Choose a finished garment for a visual try-on."}</p>
+        "See this fabric as a stitched kurta. Show your shoulders to try it on live. You are ordering unstitched fabric, not the finished outfit."}</p>
       ${customized ? '<p class="media-note">The preview uses the base listing, not your custom changes.</p>' : ""}</div>
       ${saree ? `<div class="fitting-inputs actions">
         <label>Choose full-length photo<input id="fitting-upload" type="file" accept="image/jpeg,image/png,image/webp"></label>
+        ` : '<div class="fitting-inputs actions">'}
         <button type="button" id="fitting-camera-on">Start live mirror</button>
         ${hasSample ? '<button type="button" class="quiet" id="fitting-sample">See sample try-on</button>' : ""}
       </div>
-      <p id="fitting-status" role="status">No photo selected.</p>
+      <p id="fitting-status" role="status">${saree ? "No photo selected." : "Illustrative cut · no measurements needed."}</p>
+      ${saree ? "" : '<div id="kurta-preview" aria-label="Stitched kurta preview"></div>'}
       <div id="fitting-camera-panel" hidden>
         <div class="fitting-live-stage"><video id="fitting-camera" muted autoplay playsinline></video><canvas id="fitting-drape" aria-hidden="true"></canvas></div>
         <label>Mirror fit<select id="mirror-fit"><option value="auto">Auto tracking</option><option value="upper">Manual · upper body</option><option value="lower">Manual · lower body</option></select></label>
@@ -116,10 +118,10 @@ const Fitting = (() => {
           <label>Left / right<input type="range" id="mirror-x" min="-50" max="50" value="0"></label>
         </div>
         <p class="media-note">Live drape illustration · pattern and fit are approximate · camera stays on this device</p>
-        <div class="actions"><button type="button" class="quiet" id="fitting-capture" disabled>Take photo for a rendered preview</button>
+        <div class="actions">${saree ? '<button type="button" class="quiet" id="fitting-capture" disabled>Take photo for a rendered preview</button>' : ""}
         <button type="button" class="quiet" id="fitting-camera-off">Turn camera off</button></div>
       </div>
-      <section id="mirror-picks" class="stack" aria-label="Mirror suggestions"></section>
+      ${saree ? `<section id="mirror-picks" class="stack" aria-label="Mirror suggestions"></section>
       <div class="fitting-photos" id="fitting-photos" data-view="original" hidden>
         <div class="fitting-compare" id="fitting-compare" role="group" aria-label="Compare photos" hidden>
           <button type="button" class="quiet" id="fitting-view-original" aria-pressed="true">Original</button>
@@ -134,7 +136,7 @@ const Fitting = (() => {
         <div class="actions"><button type="button" id="fitting-run" disabled>Generate try-on</button></div>
       </div>` : ""}
       ${saree ? '<div id="fitting-ad" class="stack" hidden><div class="actions"><button type="button" class="quiet" id="fitting-save-ad">Save as ad video</button><a id="fitting-ad-link" hidden download>Download saved MP4</a><button type="button" class="quiet" id="fitting-draft-ad" hidden>Draft ad copy with Lyzr</button></div><p id="fitting-ad-status" role="status"></p><p id="fitting-ad-copy" role="status"></p></div>' : ""}
-      <form id="fitting-measures" class="panel stack">
+      ${saree ? `<form id="fitting-measures" class="panel stack">
         <div><h3>Measurements in cm</h3><p>Enter your height to scale the photo estimate. Use a tape for bust, waist and hip; a front photo cannot measure around your body.</p></div>
         <div class="form-grid">${Object.entries(measures).map(([key, [label, min, max]]) =>
           `<label>${label}<input name="${key}" type="number" min="${min}" max="${max}" step="0.1" inputmode="decimal"></label>`).join("")}</div>
@@ -143,10 +145,110 @@ const Fitting = (() => {
         <p class="media-note">Lyzr receives which measurements you have, not your photo or values.</p>
         <div id="fitting-advice" role="status"></div>
       </form>
-      <p class="media-note">Visual drape only. Confirm the saree length, blouse sizing and alteration needs with the weaver before ordering.</p>
+      <p class="media-note">Visual drape only. Confirm the saree length, blouse sizing and alteration needs with the weaver before ordering.</p>` : ""}
       <div class="actions"><button type="button" class="quiet" id="fitting-back">${customized ? "Back to customization" : "Back to product"}</button></div>
     </section>`, () => { active = false; stop(); render?.abort(); photo = null; });
     const find = (selector) => $(selector, body);
+    find("#fitting-back").onclick = back;
+    const preview = find("#kurta-preview");
+    const status = find("#fitting-status");
+    const video = find("#fitting-camera");
+    const liveCanvas = find("#fitting-drape");
+    let draw;
+    const cameraPanel = find("#fitting-camera-panel");
+    const start = find("#fitting-camera-on");
+    const capture = find("#fitting-capture");
+    function cameraOff() {
+      stop();
+      liveCanvas.getContext("2d").clearRect(0, 0, liveCanvas.width, liveCanvas.height);
+      video.srcObject = null;
+      cameraPanel.hidden = true;
+      if (preview) preview.hidden = false;
+      if (capture) capture.disabled = true;
+      start.disabled = false;
+    }
+    start.onclick = async () => {
+      if (!LiveDrape.supports(listing)) {
+        status.textContent = "This listing has no live drape asset yet. You can still use photo try-on.";
+        return;
+      }
+      if (!navigator.mediaDevices?.getUserMedia) {
+        status.textContent = "Live mirror needs a camera-enabled browser on HTTPS or localhost. Check camera access and try again.";
+        return;
+      }
+      start.disabled = true;
+      const version = ++cameraVersion;
+      status.textContent = "Requesting camera permission…";
+      try {
+        const camera = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: "user", width: { ideal: 720 }, height: { ideal: 960 } }, audio: false
+        });
+        if (!active || !modal.open || version !== cameraVersion) return camera.getTracks().forEach((track) => track.stop());
+        stream = camera;
+        video.srcObject = camera;
+        cameraPanel.hidden = false;
+        if (preview) preview.hidden = true;
+        status.textContent = "Loading live body tracking…";
+        await video.play();
+        if (!active || version !== cameraVersion) return;
+        cameraPanel.scrollIntoView({block:"start"});
+        const fit = find("#mirror-fit"), size = find("#mirror-size"), y = find("#mirror-y"), x = find("#mirror-x");
+        let task, failed = false;
+        createDetector("VIDEO").then(detector => {
+          if (!active || version !== cameraVersion) return detector.close();
+          liveTask = task = detector;
+        }).catch(() => { failed = true; });
+        draw ??= LiveDrape.mesh(liveCanvas, listing);
+        let lastFrame = -1;
+        let lastAt = -100;
+        function track(now) {
+          if (!active || version !== cameraVersion) return;
+          if (video.readyState >= 2 && video.currentTime !== lastFrame && now - lastAt >= 45) {
+            lastAt = now;
+            lastFrame = video.currentTime;
+            let points;
+            if (task && fit.value === "auto") {
+              try {
+                const poses = task.detectForVideo(video, now).landmarks;
+                if (poses.length === 1) points = poses[0];
+              } catch { failed = true; task = null; }
+            }
+            const locked = draw(points,fit.value,size.value/100,y.value/100,-x.value/100);
+            find("#mirror-adjust").hidden = locked;
+            const next = locked ? "Live mirror is tracking your movement." :
+              fit.value !== "auto" ? "Manual fit · adjust size and position." :
+              (failed ? "Tracking unavailable. " : task ? "No clear pose. " : "Loading tracking. ") +
+              "Adjust the guide or choose a manual fit.";
+            if (status.textContent !== next) status.textContent = next;
+          }
+          liveFrame = requestAnimationFrame(track);
+        }
+        liveFrame = requestAnimationFrame(track);
+      } catch {
+        if (!active || version !== cameraVersion) return;
+        cameraOff();
+        status.textContent = !saree ? "Camera unavailable. Allow camera access and try again." : "Camera unavailable. You can upload a full-length photo instead.";
+      }
+    };
+    video.onresize = video.onloadeddata = () => {
+      if (capture) capture.disabled = !stream;
+      liveCanvas.width = video.videoWidth;
+      liveCanvas.height = video.videoHeight;
+      video.parentElement.style.setProperty("--camera-aspect", video.videoWidth / video.videoHeight);
+    };
+    find("#fitting-camera-off").onclick = () => { cameraOff(); status.textContent = "Camera off."; };
+    if (!saree) {
+      LiveDrape.kurta(listing).then(layer => {
+        if (!active) return;
+        const canvas = document.createElement("canvas");
+        canvas.width=400; canvas.height=590;
+        canvas.setAttribute("role","img");
+        canvas.setAttribute("aria-label",listing.title+" as a kurta");
+        canvas.getContext("2d").drawImage(layer,-168,-205);
+        preview.append(canvas);
+      });
+      return;
+    }
     const form = find("#fitting-measures");
     const estimate = find("#fitting-estimate");
     const advice = find("#fitting-advice");
@@ -176,13 +278,8 @@ const Fitting = (() => {
         : "Local fit guidance: " + (missing.length ? "Measure " + missing.join(", ") + " with a tape. " : "Keep your tape measurements for the weaver. ") +
           "Ask the weaver for blouse sizing and the finished fabric length; no size chart is attached.";
     };
-    find("#fitting-back").onclick = back;
-    if (!saree) return;
 
-    const status = find("#fitting-status");
-    const video = find("#fitting-camera");
-    const liveCanvas = find("#fitting-drape");
-    let draw;
+
     const picks = find("#mirror-picks");
     function suggest(current) {
       const others = Store.published().filter(l => l.garment === "saree" && l.id !== current.id &&
@@ -211,9 +308,6 @@ const Fitting = (() => {
       });
     }
     suggest(listing);
-    const cameraPanel = find("#fitting-camera-panel");
-    const start = find("#fitting-camera-on");
-    const capture = find("#fitting-capture");
     const consent = find("#fitting-consent");
     const processingLabel = find("#fitting-processing");
     const run = find("#fitting-run");
@@ -299,14 +393,6 @@ const Fitting = (() => {
         compare.scrollIntoView({ block: "start" });
       }
     }
-    function cameraOff() {
-      stop();
-      liveCanvas.getContext("2d").clearRect(0, 0, liveCanvas.width, liveCanvas.height);
-      video.srcObject = null;
-      cameraPanel.hidden = true;
-      capture.disabled = true;
-      start.disabled = false;
-    }
     function updateRun() { run.disabled = !(photo && usable && processing && consent.checked && !render); }
     fetch("/api/fitting", { signal: AbortSignal.timeout(8000) })
       .then((response) => response.ok ? response.json() : null).then((config) => {
@@ -389,75 +475,6 @@ const Fitting = (() => {
         if (active && version === photoVersion) status.textContent = "This photo could not be opened.";
       } finally { URL.revokeObjectURL(url); }
     };
-    start.onclick = async () => {
-      if (!LiveDrape.supports(listing)) {
-        status.textContent = "This listing has no live drape asset yet. You can still use photo try-on.";
-        return;
-      }
-      if (!navigator.mediaDevices?.getUserMedia) {
-        status.textContent = "Live mirror needs a camera-enabled browser on HTTPS or localhost. You can upload a photo instead.";
-        return;
-      }
-      start.disabled = true;
-      const version = ++cameraVersion;
-      status.textContent = "Requesting camera permission…";
-      try {
-        const camera = await navigator.mediaDevices.getUserMedia({
-          video: { facingMode: "user", width: { ideal: 720 }, height: { ideal: 960 } }, audio: false
-        });
-        if (!active || !modal.open || version !== cameraVersion) return camera.getTracks().forEach((track) => track.stop());
-        stream = camera;
-        video.srcObject = camera;
-        cameraPanel.hidden = false;
-        status.textContent = "Loading live body tracking…";
-        await video.play();
-        if (!active || version !== cameraVersion) return;
-        cameraPanel.scrollIntoView({block:"start"});
-        const fit = find("#mirror-fit"), size = find("#mirror-size"), y = find("#mirror-y"), x = find("#mirror-x");
-        let task, failed = false;
-        createDetector("VIDEO").then(detector => {
-          if (!active || version !== cameraVersion) return detector.close();
-          liveTask = task = detector;
-        }).catch(() => { failed = true; });
-        draw ??= LiveDrape.mesh(liveCanvas, listing);
-        let lastFrame = -1;
-        let lastAt = -100;
-        function track(now) {
-          if (!active || version !== cameraVersion) return;
-          if (video.readyState >= 2 && video.currentTime !== lastFrame && now - lastAt >= 45) {
-            lastAt = now;
-            lastFrame = video.currentTime;
-            let points;
-            if (task && fit.value === "auto") {
-              try {
-                const poses = task.detectForVideo(video, now).landmarks;
-                if (poses.length === 1) points = poses[0];
-              } catch { failed = true; task = null; }
-            }
-            const locked = draw(points,fit.value,size.value/100,y.value/100,-x.value/100);
-            find("#mirror-adjust").hidden = locked;
-            const next = locked ? "Live mirror is tracking your movement." :
-              fit.value !== "auto" ? "Manual fit · adjust size and position." :
-              (failed ? "Tracking unavailable. " : task ? "No clear pose. " : "Loading tracking. ") +
-              "Adjust the guide or choose a manual fit.";
-            if (status.textContent !== next) status.textContent = next;
-          }
-          liveFrame = requestAnimationFrame(track);
-        }
-        liveFrame = requestAnimationFrame(track);
-      } catch {
-        if (!active || version !== cameraVersion) return;
-        cameraOff();
-        status.textContent = "Camera unavailable. You can upload a full-length photo instead.";
-      }
-    };
-    video.onresize = video.onloadeddata = () => {
-      capture.disabled = !stream;
-      liveCanvas.width = video.videoWidth;
-      liveCanvas.height = video.videoHeight;
-      video.parentElement.style.setProperty("--camera-aspect", video.videoWidth / video.videoHeight);
-    };
-    find("#fitting-camera-off").onclick = () => { cameraOff(); status.textContent = "Camera off."; };
     capture.onclick = () => {
       if (!video.videoWidth || !stream) return;
       const data = frame(video, video.videoWidth, video.videoHeight);

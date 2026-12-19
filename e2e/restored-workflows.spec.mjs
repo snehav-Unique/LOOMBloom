@@ -128,6 +128,7 @@ test("restores brand, media, discovery, and customer requests", async ({ page, i
   await expect(dialog.locator(".request-annotation")).toContainText(pinNote);
   await dialog.getByLabel("Message").fill("We received the pin.");
   await button("Send message").click();
+  await expect(dialog.locator(".thread li")).toContainText(["We received the pin."]);
 
   await page.goto("/#weaver/results");
   const results = page.locator(".result-entry").filter({ hasText: listing });

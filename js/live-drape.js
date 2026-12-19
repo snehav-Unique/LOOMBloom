@@ -63,12 +63,60 @@ const LiveDrape = (() => {
     ctx.restore();
   }
 
+  // The flat preview and camera mesh share a single garment in shoulder coordinates.
+  async function kurta(listing) {
+    const cloth = await Art.loadDrawable(listing);
+    const layer = document.createElement("canvas");
+    layer.width = 724;
+    layer.height = 1086;
+    const c = layer.getContext("2d");
+    const cut = new Path2D("M326 234 Q369 329 410 234 L483 256 L538 464 L480 479 L459 367 Q456 455 510 763 Q366 790 224 763 Q279 455 277 367 L256 479 L198 464 L253 256 Z");
+    c.save();
+    c.clip(cut);
+    c.fillStyle = "#d8c5a3";
+    c.fillRect(190,220,360,580);
+    if (cloth && listing.id === "l_cotton_yardage" && listing.image?.kind !== "upload") {
+      // The original bolt is photographed diagonally. Sample along the warp
+      // so the straight indigo stripes stay straight across the entire cut.
+      for (let y=220; y<790; y++) {
+        const row = (y-220)%192;
+        const v = row < 96 ? row : 191-row;
+        c.drawImage(cloth.img,55+v*.49,66+v,246,1,190,y,360,1);
+      }
+    } else if (cloth) {
+      // Mirror alternating tiles so the edges meet without visible seams.
+      for (let y=0;y<4;y++) for (let x=0;x<3;x++) {
+        c.save();
+        c.translate(266+x*132,297+y*160);
+        c.scale(x%2?-1:1,y%2?-1:1);
+        c.drawImage(cloth.img,cloth.sx+cloth.sw*.34,cloth.sy+cloth.sh*.22,
+          cloth.sw*.28,cloth.sh*.45,-66,-80,132,160);
+        c.restore();
+      }
+    }
+    const shadow=c.createLinearGradient(220,0,510,0);
+    for(const [x,alpha] of [[0,.34],[.15,.03],[.21,.29],[.31,.04],[.52,.13],[.68,0],[.81,.31],[.88,.03],[1,.35]])
+      shadow.addColorStop(x,"rgba(30,19,12,"+alpha+")");
+    c.fillStyle=shadow;
+    c.fillRect(190,220,360,580);
+    c.strokeStyle="#34261970"; c.lineWidth=4; c.stroke(cut);
+    c.strokeStyle="#efe0ba"; c.lineWidth=9;
+    c.stroke(new Path2D("M325 239 Q369 336 411 239 M368 286 L368 366 M220 750 Q366 778 515 750 M195 450 L260 467 M475 467 L541 450"));
+    c.fillStyle="#765328";
+    for(const y of [303,328,353]) { c.beginPath(); c.arc(368,y,3,0,Math.PI*2); c.fill(); }
+    c.restore();
+    return layer;
+  }
+
   function mesh(canvas, listing) {
     const ctx = canvas.getContext("2d");
     const image = new Image();
     if (catalogue.has(listing.id)) image.src = "mirror-" + listing.id + ".png";
     let surface = image;
-    if (generated(listing.id) || listing.image?.kind === "upload") {
+    if (listing.garment === "fabric") {
+      surface = null;
+      kurta(listing).then(layer => { surface = layer; });
+    } else if (generated(listing.id) || listing.image?.kind === "upload") {
       const cloth = new Image();
       image.src = "mirror-l_ilkal.png";
       cloth.src = Art.collectionPreview(listing) || listing.image.data;
@@ -101,7 +149,7 @@ const LiveDrape = (() => {
     return (landmarks, mode="auto", zoom=1, offset=0, shift=0) => {
       const { width, height } = canvas;
       ctx.clearRect(0, 0, width, height);
-      if (!width || !height || !surface || !image.naturalWidth) {
+      if (!width || !height || !surface || (surface === image && !image.naturalWidth)) {
         pose = null;
         return false;
       }
@@ -188,5 +236,5 @@ const LiveDrape = (() => {
     };
   }
 
-  return { mesh, supports: l => catalogue.has(l.id) || generated(l.id) || l.image?.kind === "upload" };
+  return { mesh, kurta, supports: l => l.garment === "fabric" || catalogue.has(l.id) || generated(l.id) || l.image?.kind === "upload" };
 })();

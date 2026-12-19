@@ -20,7 +20,7 @@ Published listings and weaver brands are public. Order history, messages and con
 
 ## Complete a first order
 
-1. Sign in as a customer. Open a sample saree and select **Order one**.
+1. Sign in as a customer. Choose a quantity in pieces for sarees or metres for dress material, then review the total and place the order.
 2. Check the price and lead time. Select **Continue to payment**, choose a demo method and select **Simulate payment**.
 3. Note the **LB-** reference and open **My orders** to revisit the confirmation.
 4. After the weaver marks the order dispatched, choose **Confirm receipt** and leave a review.
@@ -52,6 +52,7 @@ Choose one of your published products to preview, download or share a poster, vi
 - Texture sorting groups by declared fabric, then ranks scored examples within each group. The texture model trained on 2,283 cotton, mixed cotton and silk images and scored 57% on 163 held-out examples. It does not identify fibre content or override product labels. Mixed cotton is only a proxy for ranking silk-cotton. Unscored items keep their relative order within each group.
 - The sample collection includes 70 generated designs across ten styles. These illustrate the catalogue rather than verified stock.
 - **View HD texture** opens a representative material study, not a close-up of the exact item.
+- Dress material opens as a stitched kurta illustration with an optional live mirror. No measurements are required. Orders are for unstitched fabric by the metre.
 - **Virtual fitting room** offers live drape previews and alternative sarees by colour, fabric and price. Show your shoulders or tilt down to your hips or knees. If tracking loses you, choose upper or lower body and adjust the size and position. Camera frames stay in the browser on HTTPS or localhost. Fit and pattern placement are approximate.
 - Photo rendering is separate from live tracking and requires consent before external processing. Use only images and media you have permission to share.
 

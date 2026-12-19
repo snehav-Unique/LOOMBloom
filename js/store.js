@@ -96,14 +96,16 @@ const Store = (() => {
 
   const { options, validSpec, hasContact } = JuryRules;
 
-  function recordRequest(listing, role, type, input = {}) {
+  async function recordRequest(listing, role, type, input = {}) {
     if (!listing?.published || !inCatalogue(listing)) return null;
     if (!(role === "customer" ? ["custom", "standard", "sample", "trial"] : role === "boutique" ? ["sample", "wholesale"] : []).includes(type)) return null;
     if (type === "custom" && !validSpec(listing, input.spec)) return null;
     if (type === "standard" && (!(listing.price > 0) || listing.stock === 0)) return null;
     if (hasContact(input.note) || Object.values(input.requirements || {}).some(hasContact) ||
         (input.pins && !JuryRules.validPins(input.pins))) return null;
-    const quantity = input.requirements?.quantity;
+    const quantity = input.requirements?.quantity ?? (type === "standard" ? 1 : undefined);
+    if (type === "standard" && (!Number.isSafeInteger(quantity) || quantity < 1 || quantity > 100 ||
+        (Number.isInteger(listing.stock) && quantity > listing.stock))) return null;
     if (role === "customer" && ["trial", "sample"].includes(type) &&
         (!Number.isSafeInteger(quantity) || quantity < 1 || quantity > 100 ||
           (type === "trial" && (!Number.isSafeInteger(listing.price) || listing.price < 1 ||
@@ -116,10 +118,15 @@ const Store = (() => {
       spec: type === "custom" ? { version: 1, zones: { ...input.spec }, preview: "garment-v1", ...(input.pins?.length ? { pins: input.pins } : {}) } : null,
       requirements: input.requirements || null
     };
-    if (type === "standard") request.quote = { version: 1, amount: listing.price, days: listing.leadDays || null };
+    if (type === "standard") request.quote = { version: 1, amount: listing.price * quantity, days: listing.leadDays || null };
     if (type === "trial") {
       request.status = "accepted";
       request.quote = { version: 1, amount: listing.price * quantity, days: listing.leadDays || null };
+    }
+    if (shared) {
+      if (!await writeChange({messages:[request]})) return null;
+      state.messages.unshift(request);
+      return request;
     }
     state.messages.unshift(request);
     if (save()) return request;
@@ -127,7 +134,7 @@ const Store = (() => {
     return null;
   }
 
-  function updateRequest(id, role, action, input = {}) {
+  async function updateRequest(id, role, action, input = {}) {
     const index = state.messages.findIndex((item) => item.id === id && Array.isArray(item.thread));
     const prior = state.messages[index];
     if (!prior || (role !== "weaver" && role !== prior.buyerId) || hasContact(input.text)) return false;
@@ -167,6 +174,11 @@ const Store = (() => {
     } else {
       return false;
     }
+    if (shared) {
+      if (!await writeChange({messages:[request]})) return false;
+      state.messages[state.messages.findIndex(item => item.id === id)] = request;
+      return true;
+    }
     state.messages[index] = request;
     if (save()) return true;
     state.messages[index] = prior;
@@ -177,9 +189,55 @@ const Store = (() => {
   let revision = null;
   let databaseMode = false;
   const shared = typeof location !== "undefined" && /^https?:$/.test(location.protocol);
-  let checking = false;
+  let checking = false, saving = false;
+  // Only send the changed order or listing. The server merges it with its
+  // authoritative snapshot and checks ownership, price and revision.
+  let viewPending;
+  function dependencies(snapshot, change) {
+    const order = change.messages?.[0];
+    const prior = order && snapshot.messages.find(m => m.id === order.id);
+    const product = order && snapshot.listings.find(l => l.id === order.listingId);
+    // Server timestamps and view counts can change independently of checkout.
+    return JSON.stringify([
+      prior && {...prior, at:undefined},
+      product && {...product, stats:undefined, createdAt:undefined},
+      change.listings?.some(l => snapshot.listings.some(old => old.id === l.id))
+    ]);
+  }
+
+  async function writeChange(change, viewOnly = false) {
+    if (!viewOnly && viewPending) await viewPending;
+    if (!databaseMode || !state.session || saving) return false;
+    saving = true;
+    const accountId = state.session.id;
+    const before = dependencies(state,change);
+    try {
+      for (let attempt=0;attempt<3;attempt++) {
+        const data = {v:1,weavers:{[accountId]:state.weavers[accountId]},buyers:{},stories:[],listings:[],messages:[],...change};
+        const response = await fetch("/api/marketplace", {method:"PUT",headers:{"Content-Type":"application/json"},
+          body:JSON.stringify({accountId,revision,data}),keepalive:viewOnly});
+        const result = await response.json();
+        if (response.status === 409 && result.user?.id === accountId && result.data) {
+          const safe = (change.messages || change.listings) && before === dependencies(result.data,change);
+          applySnapshot(result);
+          if (!safe) return false;
+          if (viewOnly) {
+            const item = state.listings.find(l => l.id === change.listings[0].id);
+            if (!item) return false;
+            change.listings[0].stats.views.link = (item.stats.views.link || 0)+1;
+          }
+          continue;
+        }
+        if (!response.ok) return false;
+        revision = result.revision;
+        return true;
+      }
+      return false;
+    } catch { return false; }
+    finally { saving = false; }
+  }
   async function checkUpdates() {
-    if (!shared || checking || document.hidden) return;
+    if (!shared || saving || checking || document.hidden) return;
     checking = true;
     try {
       const response = await fetch("/api/marketplace?revision=1", {cache:"no-store",signal:AbortSignal.timeout(10000)});
@@ -190,7 +248,7 @@ const Store = (() => {
         const full = await fetch("/api/marketplace", {cache:"no-store", signal:AbortSignal.timeout(15000)});
         if (!full.ok) throw new Error("Shared database unavailable");
         const snapshot = await full.json();
-        if (snapshot.data && snapshot.revision > revision) {
+        if (!saving && snapshot.data && snapshot.revision > revision) {
           applySnapshot(snapshot);
           window.dispatchEvent(new Event("loombloom:updated"));
         }
@@ -225,9 +283,7 @@ const Store = (() => {
   }
 
   function refresh() {
-    if (!databaseMode) return;
-    const snapshot = databaseRequest("GET");
-    if (snapshot?.status === 200 && (snapshot.revision !== revision || snapshot.user?.id !== state.session?.id)) applySnapshot(snapshot);
+    if (databaseMode) void checkUpdates();
   }
 
   function load() {
@@ -293,7 +349,7 @@ const Store = (() => {
 
   return {
     get state() { return state; },
-    save, reset, uid, refresh, options, recordRequest, updateRequest, hasContact,
+    save, writeChange, reset, uid, refresh, options, recordRequest, updateRequest, hasContact,
     get databaseMode() { return databaseMode; },
 
     /* session & language */
@@ -352,8 +408,13 @@ const Store = (() => {
     published() { return state.listings.filter((l) => l.published && inCatalogue(l)); },
     listing(id) { return state.listings.find((l) => l.id === id); },
     byWeaver(wid) { return state.listings.filter((l) => l.weaverId === wid && inCatalogue(l)).sort((a, b) => b.createdAt - a.createdAt); },
-    publish(l) {
+    async publish(l) {
       if (!inCatalogue(l)) return false;
+      if (shared) {
+        if (!await writeChange({listings:[l]})) return false;
+        state.listings.unshift(l);
+        return true;
+      }
       const existing = state.listings.findIndex((x) => x.id === l.id);
       const previous = state.listings[existing];
       if (existing >= 0) state.listings[existing] = l; else state.listings.unshift(l);
@@ -395,7 +456,15 @@ const Store = (() => {
       const l = this.listing(id);
       if (!l) return;
       const key = source === "link" ? "link" : source === "feed" ? "feed" : "search";
-      l.stats.views[key] = (l.stats.views[key] || 0) + 1;
+      const views = (l.stats.views[key] || 0) + 1;
+      if (shared) {
+        const item = {id,stats:{views:{link:views}}};
+        viewPending = writeChange({listings:[item]},true).then(ok => {
+          if (ok) this.listing(id).stats.views.link = item.stats.views.link;
+        }).finally(() => { viewPending = null; });
+        return;
+      }
+      l.stats.views[key] = views;
       save();
     },
     boost(id) {

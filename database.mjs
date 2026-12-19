@@ -66,5 +66,12 @@ if (current) {
   const data = JSON.parse(current.data);
   const count = data.listings.length;
   addSarees(data);
-  if (data.listings.length !== count) await write.get(JSON.stringify(data), current.revision);
+  const fabric = data.listings.find(l => l.id==="l_cotton_yardage" && l.weaverId==="w_sharada");
+  const seller = data.weavers.w_sharadha;
+  if (fabric && seller) {
+    fabric.region ??= data.weavers.w_sharada?.place;
+    fabric.weaverId = seller.id;
+    fabric.brand = seller.brand;
+  }
+  if (data.listings.length !== count || (fabric && seller)) await write.get(JSON.stringify(data), current.revision);
 }

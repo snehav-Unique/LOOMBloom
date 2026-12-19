@@ -374,11 +374,15 @@
         <div class="actions"><button type="submit">${t("Approve &amp; publish")}</button><button class="quiet" type="button" id="back">${t("Edit details")}</button></div>
       </form></section>`);
     $("#back").onclick = () => { draft.step = 1; render("new", true); };
-    $("#approval").onsubmit = (event) => {
+    $("#approval").onsubmit = async (event) => {
       event.preventDefault();
-      if (!JuryRules.hasProductVideo(l) || !Store.publish({ ...l, approvedAt: Date.now() })) {
+      const publishButton = event.currentTarget.querySelector("button");
+      publishButton.disabled = true;
+      if (!JuryRules.hasProductVideo(l) || !await Store.publish({ ...l, approvedAt: Date.now() })) {
+        publishButton.disabled = false;
         return notice(t("Could not publish. Check media and available storage."));
       }
+      if (!publishButton.isConnected) return;
       draft.published = l;
       draft.step = 3;
       render("new", true);
@@ -543,13 +547,13 @@
         <button>${t("Save brand")}</button></form>
       </section>`);
     const form = $("#brand-form");
-    form.onsubmit = (event) => {
+    form.onsubmit = async (event) => {
       event.preventDefault();
       const values = formValues(form);
       if (!values.brand.trim() || Store.hasContact(values.brand)) return notice("Enter a brand name without contact details.");
       const previous = {...maker};
       Object.assign(maker,{brand:values.brand.trim(), lang:draft.lang,branding:{template:values.style}});
-      if (!Store.save()) { Object.assign(maker,previous); return notice("Could not save your brand."); }
+      if (!await Store.writeChange({})) { Object.assign(maker,previous); return notice("Could not save your brand."); }
       render("brand");
       notice("Brand saved.");
     };

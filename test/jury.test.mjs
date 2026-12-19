@@ -122,6 +122,9 @@ test("private orders enforce ownership, locked options, checkout transitions and
   state.data.messages.push(order);
   assert.equal(await put(customer,state),422);
   Object.assign(order,{type:"standard",status:"accepted",spec:null,quote:{version:1,amount:2350}});
+  order.requirements={quantity:3};
+  assert.equal(await put(customer,state),422);
+  order.quote.amount=7050;
   assert.equal(await put(customer,state),200);
   assert.equal(await put(customer,state),409);
   for(const cookie of ["",other]) assert.deepEqual((await snapshot(cookie)).data.messages,[]);
@@ -130,6 +133,8 @@ test("private orders enforce ownership, locked options, checkout transitions and
   assert.equal(await put(other,stranger),403);
   const inbox=await snapshot(weaver);
   assert.equal(inbox.data.messages.length,1);
+  assert.equal(inbox.data.messages[0].requirements.quantity,3);
+  assert.equal(inbox.data.messages[0].quote.amount,7050);
   inbox.data.messages[0].status="paid";
   assert.equal(await put(weaver,inbox),403);
   const checkout=await snapshot(customer);
