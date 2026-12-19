@@ -31,6 +31,10 @@ For a two-person walkthrough, register a weaver, publish a listing in **Weaver S
 
 Open **Weaver Studio → Video story** to preview and publish one public MP4, WebM or MOV clip (up to 4 MB). A new clip replaces your previous one. Choose **Remove story** to take it down. Customers see published videos under **From the loom**. The Sharadha Handlooms example is an illustrated sample.
 
+## Ilkal campaign
+
+[Shareable poster](ilkal-poster.png) · [Print PDF](ilkal-poster.pdf) · [Reference photograph by T B Dinesh, CC0](https://commons.wikimedia.org/wiki/File:Ilkal_saree.jpg). The photograph illustrates the tradition, not the exact item. The QR code opens the Red & Gold Ilkal listing.
+
 ## Collection and fitting room
 
 - Search by region, colour, price or fabric. Cotton, silk, silk-cotton and tussar are separate searches. Sort by **Material texture** or **Cost** (low to high).

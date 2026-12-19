@@ -30,7 +30,7 @@ test("exact material, texture and price", async ({page})=>{
 test("studio story reaches visitors and can be removed",async({page,browser})=>{
   await page.goto("/");
   await accounts(page)("weaver");
-  await page.goto("/#weaver/story");
+  await page.getByRole("link", {name:"Video story"}).click();
   const studio=page.locator("#studio-story");
   await studio.locator("input").setInputFiles("sample-product.webm");
   await studio.getByText("Publish story").click();

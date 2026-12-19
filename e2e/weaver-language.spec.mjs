@@ -3,7 +3,7 @@ import { expect, test } from "@playwright/test";
 
 test("Weaver Studio follows the selected UI language without a speech voice", async ({ page }) => {
   await page.addInitScript(() => {
-    window.speechSynthesis.getVoices = () => [];
+    Object.defineProperty(window,"speechSynthesis",{value:{getVoices:()=>[],cancel:()=>{}}});
   });
   await page.goto("/");
   await accounts(page)("weaver");

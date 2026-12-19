@@ -444,7 +444,8 @@
         <label>${t("Reel storyboard")}<textarea id="storyboard" rows="6">${esc(defaultStoryboard)}</textarea></label>
         <span id="kit-status" role="status">${t("Demo · local promotion kit")}</span>
         <div class="actions"><button id="save-poster" disabled>${t("Download poster")}</button><button class="quiet" id="save-video">${t("Download promotional video")}</button><button class="quiet" id="save-copy">${t("Download caption and storyboard")}</button><button class="quiet" id="share-kit" disabled>${t("Share kit")}</button></div>
-        <p id="video-export-status" role="status"></p><a href="#/c/${encodeURIComponent(l.id)}">${t("Open shared listing")}</a></div>
+        ${l.id==="l_ilkal" ? '<a href="ilkal-poster.png" download="Sharadha-Ilkal.png">Download Ilkal photo poster</a>' : ""}
+          <p id="video-export-status" role="status"></p><a href="#/c/${encodeURIComponent(l.id)}">${t("Open shared listing")}</a></div>
       </div></section>`);
     const canvas = $("#poster");
     const save = $("#save-poster");
