@@ -1,10 +1,19 @@
-import { mkdirSync, copyFileSync, readdirSync, writeFileSync, readFileSync } from "node:fs";
+import { unlinkSync, existsSync, mkdirSync, copyFileSync, readdirSync, writeFileSync, readFileSync } from "node:fs";
 import vm from "node:vm";
 const out = ".loom-data/vercel-site";
 for (const dir of ["api","js","public/js"]) mkdirSync(out+"/"+dir,{recursive:true});
-for (const file of readdirSync(".")) {
-  if (/^(index\.html|style\.css|jury\.css|[\w-]+\.(jpg|png|webm))$/.test(file))
-    copyFileSync(file,out+"/public/"+file);
+// Do not republish stale media left in a previous staging directory.
+for (const dir of [out+"/public",out+"/.vercel/output/static"]) {
+  if (existsSync(dir)) for (const file of readdirSync(dir))
+    if (/^[\w-]+\.(jpg|png|webm)$/.test(file)) unlinkSync(dir+"/"+file);
+}
+for (const file of ["index.html","style.css","jury.css"]) copyFileSync(file,out+"/public/"+file);
+for (const dir of readdirSync("assets",{withFileTypes:true}).filter(d=>d.isDirectory())) {
+  for (const file of readdirSync("assets/"+dir.name)) {
+    if (!/^[\w-]+\.(jpg|png|webm)$/.test(file)) continue;
+    if (existsSync(out+"/public/"+file)) throw Error("Duplicate asset: "+file);
+    copyFileSync("assets/"+dir.name+"/"+file,out+"/public/"+file);
+  }
 }
 for (const file of readdirSync("js").filter(f=>f.endsWith(".js")))
   copyFileSync("js/"+file,out+"/public/js/"+file);

@@ -1,4 +1,4 @@
-﻿# LoomBloom
+# LoomBloom
 
 [Visit the live marketplace](https://loombloom-weaves.vercel.app) · [Browse the collection](https://loombloom-weaves.vercel.app/#customer)
 
@@ -31,9 +31,20 @@ For a two-person walkthrough, register a weaver, publish a listing in **Weaver S
 
 Open **Weaver Studio → Video story** to preview and publish one public MP4, WebM or MOV clip (up to 4 MB). A new clip replaces your previous one. Choose **Remove story** to take it down. Customers see published videos under **From the loom**. The Sharadha Handlooms example is an illustrated sample.
 
-## Ilkal campaign
+## Weaver Studio → Ads
 
-[Shareable poster](ilkal-poster.png) · [Print PDF](ilkal-poster.pdf) · [Reference photograph by T B Dinesh, CC0](https://commons.wikimedia.org/wiki/File:Ilkal_saree.jpg). The photograph illustrates the tradition, not the exact item. The QR code opens the Red & Gold Ilkal listing.
+Choose one of your published products to preview, download or share a poster, video and caption. Ads use the listing photo, not an unrelated reference image. The Ads workspace is restricted to the signed-in weaver.
+
+## Repository layout
+
+| Folder | Contents |
+| --- | --- |
+| [assets](assets/) | Catalogue, fitting, mirror, drape, textures, stories and brand imagery |
+| [js](js/) | Browser views, shared store, artwork and tracking |
+| [scripts](scripts/) | Local preview, deployment and administrative tools |
+| [scripts/training](scripts/training/) | Texture ranking and drape calibration |
+| [notebooks](notebooks/) | GPU fitting experiments |
+| [test](test/) and [e2e](e2e/) | API, desktop and mobile checks |
 
 ## Collection and fitting room
 
@@ -61,7 +72,7 @@ The default local PostgreSQL cluster uses port 55432. Its data and generated pas
 
 On a trusted private network, run `node scripts/phone.mjs` **instead of** the regular server. This starts localhost and an HTTPS preview on a private adapter. Open the printed HTTPS address from the same Wi-Fi. To choose an adapter, supply its private IPv4 address after the command. The script uses OpenSSL (included with Git for Windows) and creates a temporary self-signed certificate. Some phones require a trusted certificate for camera access. Use a trusted HTTPS origin if your browser blocks the camera.
 
-For offline pose tracking, run `python scripts/cache-vision.py` once while online. To rebuild the catalogue texture scores, install Pillow, NumPy and scikit-learn and run `python scripts/train-texture.py "path/to/Fabric Classification.v2.zip"`.
+For offline pose tracking, run `python scripts/cache-vision.py` once while online. To rebuild the catalogue texture scores, install Pillow, NumPy and scikit-learn and run `python scripts/training/train-texture.py "path/to/Fabric Classification.v2.zip"`.
 
 ## Storage and deployment
 

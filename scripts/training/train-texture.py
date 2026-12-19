@@ -1,4 +1,4 @@
-﻿"""Train on fabric closeups, rank catalogue crops within declared fabric groups."""
+"""Train on fabric closeups, rank catalogue crops within declared fabric groups."""
 import io, json, sys, zipfile
 from pathlib import Path
 import numpy as np
@@ -29,7 +29,7 @@ with zipfile.ZipFile(sys.argv[1]) as archive:
 model = ExtraTreesClassifier(n_estimators=160,random_state=12).fit(*zip(*samples["train"]))
 print(len(samples["train"]),len(samples["test"]),model.score(*zip(*samples["test"])))
 scores = {}
-for file in sorted(Path(".").glob("collection-*.jpg")):
+for file in sorted(Path("assets/collection").glob("collection-*.jpg")):
     prob = model.predict_proba([features(file)])[0]
     scores[file.stem[11:]] = dict(zip(model.classes_,prob.round(4).tolist()))
 Path("js/texture-scores.js").write_text("const textureScores = "+json.dumps(scores,indent=2)+";\n")

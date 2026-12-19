@@ -27,7 +27,7 @@ test("fitting room shows an honest offline sample and sends a photo only after c
   }
   expect(requests).toHaveLength(0);
 
-  await detail.getByLabel("Choose full-length photo").setInputFiles("fitting-demo-person.jpg");
+  await detail.getByLabel("Choose full-length photo").setInputFiles("assets/fitting/fitting-demo-person.jpg");
   await expect(detail.getByText(/Full-body photo ready|Local pose check is unavailable/)).toBeVisible({ timeout: 30000 });
   await expect(detail.getByRole("button", { name: "Generate try-on" })).toBeDisabled();
   expect(requests).toHaveLength(0);

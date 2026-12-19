@@ -21,7 +21,7 @@ test("publish, find, request a customization and read the weaver reply", async (
   await page.getByLabel("Craft region").fill("Ilkal, Karnataka");
   await page.getByLabel("Unit price").fill("2175");
   await page.getByLabel("Lead time").fill("13");
-  if (isMobile) await page.getByLabel("Story video (optional)").setInputFiles("sample-product.webm");
+  if (isMobile) await page.getByLabel("Story video (optional)").setInputFiles("assets/stories/sample-product.webm");
   await page.getByLabel("Allow customization").check();
   await page.locator('[name="option-border"]').fill("gold, maroon");
   await button("Review complete draft").click();

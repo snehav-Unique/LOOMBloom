@@ -119,8 +119,8 @@ const Jury = (() => {
       <label><span id="account-name-label">Display name</span><input name="name" required maxlength="70" autocomplete="nickname"></label>
       <small id="account-name-help"></small>` : ""}
       <label>Username<input name="username" required minlength="3" maxlength="40" autocomplete="username" autocapitalize="none" pattern="[a-zA-Z0-9][a-zA-Z0-9_.\\-]{2,39}"></label>
-      <label>Password<input name="password" type="password" required minlength="10" maxlength="128" autocomplete="${register?"new":"current"}-password"></label>
-      <small>${register ? "Use at least 10 characters. Keep your login safe; there is no password reset yet." : "Use the username and password you registered with."}</small>
+      <label>Password<input name="password" type="password" required minlength="4" autocomplete="${register?"new":"current"}-password"></label>
+      <small>${register ? "Use at least 4 characters. Keep your login safe; there is no password reset yet." : "Use the username and password you registered with."}</small>
       <p id="auth-status" role="alert"></p>
       <button>${register?"Create account":"Sign in"}</button></form>
       <button id="toggle-auth" class="text-button">${register?"Already registered? Sign in":"New here? Create account"}</button>

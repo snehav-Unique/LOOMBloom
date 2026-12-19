@@ -34,7 +34,7 @@ NEGATIVE = (
 
 def generate(http, name, destination, seed, endpoint, seconds, steps):
     textile, action = SHOTS[name]
-    poster = ROOT / f"textile-l_{name}.jpg"
+    poster = ROOT / "assets/stories" / f"textile-l_{name}.jpg"
     prompt = (
         "One continuous full-length locked-camera realistic film shot. "
         f"The adult woman in the reference wears the same {textile}. She {action}. "
@@ -85,7 +85,7 @@ def generate(http, name, destination, seed, endpoint, seconds, steps):
 
 
 def render(ffmpeg, name, source, destination):
-    existing = ROOT / f"textile-l_{name}.webm"
+    existing = ROOT / "assets/stories" / f"textile-l_{name}.webm"
     probe = subprocess.run([ffmpeg, "-hide_banner", "-i", str(source), "-t", "0", "-f", "null", "-"],
                            check=True, capture_output=True, text=True)
     duration = re.search(r"Duration: (\d+):(\d+):(\d+(?:\.\d+)?)", probe.stderr)

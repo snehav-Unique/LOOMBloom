@@ -4,7 +4,7 @@ import { createServer as secureServer } from "node:https";
 import { readFileSync } from "node:fs";
 const phoneIP = !process.env.VERCEL && process.env.LOOM_PHONE_IP;
 import { randomUUID } from "node:crypto";
-import { createReadStream, statSync } from "node:fs";
+import { createReadStream, statSync, readdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { statement, version, read, write, readAd, saveAd } from "./database.mjs";
 import { agentDraft } from "./lyzr.mjs";
@@ -12,6 +12,18 @@ import { fitPhoto, fittingBodyLimit, fittingMode, renderFitAd } from "./fitting.
 import { sourceMatches, validRequirements } from "./sourcing.mjs";
 import JuryRules from "./js/jury-rules.js";
 
+// Keep the original public URLs for saved listings and shared links.
+const mediaPaths = new Map();
+if (!process.env.VERCEL) {
+  for (const folder of readdirSync(new URL("./assets/", import.meta.url), {withFileTypes:true})) {
+    if (!folder.isDirectory()) continue;
+    const dir = new URL("./assets/"+folder.name+"/", import.meta.url);
+    for (const file of readdirSync(dir)) {
+      if (mediaPaths.has("/"+file)) throw Error("Duplicate media filename: "+file);
+      mediaPaths.set("/"+file, new URL(file,dir));
+    }
+  }
+}
 const assets = new Map(Object.entries({
   ".mjs":"text/javascript", ".task":"application/octet-stream", ".wasm":"application/wasm",
   ".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8",
@@ -281,7 +293,7 @@ export default async function handler(req, res) {
     if (!visionFile && !/^\/(?:index\.html|(?:style|jury)\.css|[\w-]+\.(?:jpg|png|webm)|js\/[\w-]+\.js)$/.test(path)) {
       return json(res, 404, { error: "Not found" });
     }
-    const file = fileURLToPath(new URL((visionFile ? "./.loom-data" : ".") + path, import.meta.url));
+    const file = fileURLToPath(mediaPaths.get(path) || new URL((visionFile ? "./.loom-data" : ".") + path, import.meta.url));
     const stat = statSync(file, { throwIfNoEntry: false });
     if (!stat?.isFile()) return json(res, 404, { error: "Not found" });
     res.writeHead(200, {

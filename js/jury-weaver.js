@@ -1,4 +1,4 @@
-﻿(() => {
+(() => {
   const { $, main, esc, label, rupees, title, notice, number, media, sampleVideo, formValues, draftAgent } = Jury;
   const languages = {
     en: {
@@ -206,11 +206,10 @@
     $("#transcript").oninput = (event) => { draft.transcript = event.target.value; };
     $("#sample-text").onclick = () => { $("#transcript").value = draft.transcript = languages[draft.lang].sample; };
     $("#sample-media").onclick = () => {
-      mediaVersions.photo++;
       mediaVersions.clip++;
-      draft.image = { kind: "photo", src: "collection.jpg", crop: 0 };
+      if (!draft.image) draft.image = { kind: "photo", src: "collection.jpg", crop: 0 };
       draft.video = sampleVideo;
-      $("#media-status").textContent = t("Demo photo and reference clip attached.");
+      $("#media-status").textContent = draft.image.kind === "upload" ? "Your photo and the demo clip are attached." : t("Demo photo and reference clip attached.");
     };
     for (const [selector, isPhoto] of [["#photo", true], ["#clip", false], ["#camera-clip", false]]) {
       $(selector).onchange = async (event) => {
@@ -370,16 +369,10 @@
         <details><summary>${t("Translations")}</summary>${Object.entries(l.translations).map(([key, value]) => `<p><strong>${t(key)}</strong> ${esc(value) || t("Omitted")}</p>`).join("")}</details>
         <p>${draft.allow ? Object.entries(l.options).map(([key, value]) => esc(t(label(key)) + " · " + value.join(", "))).join("<br>") : t("Customization off")}</p>
       </div></div>
-      <details><summary>${t("Preview promotion kit")}</summary>
-        <div class="detail-grid"><canvas id="poster" role="img" aria-label="${t("Draft promotion poster")}"></canvas>
-          <div><h3>${t("Caption")}</h3><p>${esc(captionFor(l))}</p><h3>${t("Reel storyboard")}</h3><p>${esc(storyboardFor(l))}</p></div>
-        </div>
-      </details>
       <form id="approval" class="stack">
         <label class="check"><input type="checkbox" required> ${t("I approve these details and the media for the demo marketplace.")}</label>
         <div class="actions"><button type="submit">${t("Approve &amp; publish")}</button><button class="quiet" type="button" id="back">${t("Edit details")}</button></div>
       </form></section>`);
-    void makePoster($("#poster"), l);
     $("#back").onclick = () => { draft.step = 1; render("new", true); };
     $("#approval").onsubmit = (event) => {
       event.preventDefault();
@@ -401,10 +394,12 @@
   }
 
   async function makePoster(canvas, l, headline = l.title) {
-    const picture = l.image ? await Art.loadDrawable(l) : null;
+    const picture = await Art.loadDrawable(l);
+    if (!picture) return null;
     const ctx = canvas.getContext("2d");
-    canvas.width = 540;
-    canvas.height = 960;
+    canvas.width = 1080;
+    canvas.height = 1920;
+    ctx.scale(2,2);
     const theme = Branding.template(Store.weaver(l.weaverId)?.branding?.template) || Branding.templates.heritage;
     ctx.fillStyle = theme.paper;
     ctx.fillRect(0, 0, 540, 960);
@@ -413,14 +408,17 @@
     ctx.fillStyle = "#fff9eb";
     ctx.font = "26px Georgia, serif";
     ctx.fillText(l.brand, 28, 75, 480);
-    if (picture) Art.drawCover(ctx, picture, 28, 150, 484, 510);
+    // Fit the whole photograph, including the product edges and border.
+    const scale = Math.min(484/picture.sw,510/picture.sh);
+    const w = picture.sw*scale, h = picture.sh*scale;
+    ctx.drawImage(picture.img,picture.sx,picture.sy,picture.sw,picture.sh,270-w/2,405-h/2,w,h);
     ctx.fillStyle = theme.ink;
     ctx.font = "36px Georgia, serif";
     ctx.fillText(headline, 28, 730, 484);
     ctx.font = "21px system-ui";
     ctx.fillText([l.fabric, l.region].filter(Boolean).join(" · "), 28, 785, 484);
     ctx.fillText(l.price == null ? "Ask the weaver for price" : rupees(l.price), 28, 845, 484);
-    if (l.sample || !picture || l.image?.kind === "svg") ctx.fillText("LoomBloom prototype · demo", 28, 920, 484);
+    if (l.image?.kind !== "upload") ctx.fillText("LoomBloom prototype · demo", 28, 920, 484);
     return new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
   }
 
@@ -434,17 +432,41 @@
       t("End on the listing title and approved price, or invite the buyer to ask the weaver.")].map((step, index) => (index + 1) + ". " + step).join("\n");
   }
 
-  async function kit(l = draft.published, useAgent = Boolean(draft.consent)) {
+  function published() {
+    main.insertAdjacentHTML("beforeend", `<section class="panel studio stack">
+      <h2>${t("Published to the marketplace")}</h2>
+      <p>${esc(draft.published.title)}</p>
+      <a href="#weaver/ads">${t("Open promotion kit")}</a></section>`);
+  }
+
+  function ads() {
+    const items = Store.byWeaver(Store.session().id).filter(l => l.published);
+    main.insertAdjacentHTML("beforeend", `<section class="panel stack"><h2>Ads</h2>
+      ${items.length ? `<label>Published product<select id="ad-product">${items.map(l =>
+        `<option value="${esc(l.id)}">${esc(l.title)}</option>`).join("")}</select></label>` :
+        '<p>Publish a product in Listing Studio to create an ad.</p>'}</section>`);
+    if (!items.length) return;
+    const select = $("#ad-product");
+    if (items.some(l => l.id === draft.published?.id)) select.value = draft.published.id;
+    select.onchange = () => {
+      main.querySelector(".ad-kit")?.remove();
+      const item = items.find(l => l.id === select.value);
+      if (item) void kit(item, item.id === draft.published?.id && Boolean(draft.consent));
+    };
+    select.onchange();
+  }
+
+  async function kit(l, useAgent) {
+    if (l.weaverId !== Store.session()?.id || !l.published) return;
     const defaultCaption = captionFor(l);
     const defaultStoryboard = storyboardFor(l);
-    main.insertAdjacentHTML("beforeend", `<section class="panel studio"><h2>${t("Published to the marketplace")}</h2><p>${esc(t("{title} is available in the Customer Shop and Boutique Desk.", { title: l.title }))}</p>
+    main.insertAdjacentHTML("beforeend", `<section class="panel studio ad-kit">
       <h3>${t("Promotion kit")}</h3><p class="muted">${t("Share the poster through your device, or download it for Instagram Stories or WhatsApp Status.")}</p>
       <div class="detail-grid"><canvas id="poster" role="img" aria-label="${t("Promotion poster preview")}"></canvas>
         <div class="stack"><label>${t("Caption")}<textarea id="caption" rows="4">${esc(defaultCaption)}</textarea></label>
         <label>${t("Reel storyboard")}<textarea id="storyboard" rows="6">${esc(defaultStoryboard)}</textarea></label>
         <span id="kit-status" role="status">${t("Demo · local promotion kit")}</span>
         <div class="actions"><button id="save-poster" disabled>${t("Download poster")}</button><button class="quiet" id="save-video">${t("Download promotional video")}</button><button class="quiet" id="save-copy">${t("Download caption and storyboard")}</button><button class="quiet" id="share-kit" disabled>${t("Share kit")}</button></div>
-        ${l.id==="l_ilkal" ? '<a href="ilkal-poster.png" download="Sharadha-Ilkal.png">Download Ilkal photo poster</a>' : ""}
           <p id="video-export-status" role="status"></p><a href="#/c/${encodeURIComponent(l.id)}">${t("Open shared listing")}</a></div>
       </div></section>`);
     const canvas = $("#poster");
@@ -488,7 +510,11 @@
         if (canvas.isConnected) $("#kit-status").textContent = t("Live Lyzr · campaign copy");
       } else $("#kit-status").textContent = "Demo · " + response.reason;
     }
-    if (!blob || !canvas.isConnected) return;
+    if (!canvas.isConnected) return;
+    if (!blob) {
+      $("#kit-status").textContent = "Could not load the listing photo. Please reopen Ads.";
+      return;
+    }
     save.disabled = share.disabled = false;
     save.onclick = () => download(blob, "loombloom-story.png");
     share.onclick = async () => {
@@ -515,8 +541,7 @@
         <label>${t("Promotion style")}<select name="style">${Object.entries(Branding.templates).map(([id, item]) =>
           `<option value="${id}" ${item === selected ? "selected" : ""}>${esc(item.name)}</option>`).join("")}</select></label>
         <button>${t("Save brand")}</button></form>
-      <h3>${t("Published collections")}</h3>${Store.byWeaver(maker.id).filter((item) => item.published).map((item) =>
-        `<p>${esc(item.title)} <button class="quiet" data-kit="${esc(item.id)}">${t("Open promotion kit")}</button></p>`).join("") || "<p>Your approved listings will appear here.</p>"}</section>`);
+      </section>`);
     const form = $("#brand-form");
     form.onsubmit = (event) => {
       event.preventDefault();
@@ -527,11 +552,6 @@
       if (!Store.save()) { Object.assign(maker,previous); return notice("Could not save your brand."); }
       render("brand");
       notice("Brand saved.");
-    };
-    for (const button of main.querySelectorAll("[data-kit]")) button.onclick = () => {
-      const item = Store.listing(button.dataset.kit);
-      button.closest(".studio").remove();
-      void kit(item, false);
     };
   }
 
@@ -602,14 +622,15 @@
   }
 
   function render(tab = "new", narrate = false) {
-    const active = ["inbox", "brand", "results", "story"].includes(tab) ? tab : "new";
+    const active = ["inbox", "brand", "results", "story", "ads"].includes(tab) ? tab : "new";
     main.lang = draft.lang;
     Jury.onLeave(() => { main.removeAttribute("lang"); stopRecognition(); window.speechSynthesis?.cancel(); });
     main.innerHTML = title(t("Weaver Studio"), t("Bring your weave to market"),
       t("Publish as {brand} and manage your own requests.", { brand: esc(Store.weaver().brand) }))
-      + `<nav class="tabs" aria-label="${t("Weaver Studio")}">${Object.entries({ new: "Listing Studio", brand: "Brand", story: "Video story", inbox: "Requests", results: "Results" }).map(([key, text]) =>
+      + `<nav class="tabs" aria-label="${t("Weaver Studio")}">${Object.entries({ new: "Listing Studio", brand: "Brand", ads: "Ads", story: "Video story", inbox: "Requests", results: "Results" }).map(([key, text]) =>
         `<a href="#weaver/${key}" ${key === active ? 'aria-current="page"' : ""}>${t(text)}</a>`).join("")}</nav>`;
     if (active === "inbox") return Jury.renderRequests("weaver");
+    if (active === "ads") return ads();
     if (active === "story") return videoStory();
     if (active === "brand") return brand();
     if (active === "results") return results();
@@ -633,7 +654,7 @@
       draft = draft.step === 3 ? { step: -1, lang: "en", transcript: "", muted: false } : { ...draft, step: -1, muted: false };
       render("new");
     };
-    [describe, edit, review, kit][draft.step]();
+    [describe, edit, review, published][draft.step]();
     if (narrate || draft.step >= 0) speak();
   }
 

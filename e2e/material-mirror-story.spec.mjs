@@ -1,4 +1,4 @@
-﻿import {expect,test} from "@playwright/test";
+import {expect,test} from "@playwright/test";
 import { accounts } from "./auth.mjs";
 
 test("exact material, texture and price", async ({page})=>{
@@ -32,7 +32,7 @@ test("studio story reaches visitors and can be removed",async({page,browser})=>{
   await accounts(page)("weaver");
   await page.getByRole("link", {name:"Video story"}).click();
   const studio=page.locator("#studio-story");
-  await studio.locator("input").setInputFiles("sample-product.webm");
+  await studio.locator("input").setInputFiles("assets/stories/sample-product.webm");
   await studio.getByText("Publish story").click();
   await expect(studio).toContainText("Published to");
   const guest=await browser.newPage();

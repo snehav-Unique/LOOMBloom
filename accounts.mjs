@@ -1,4 +1,4 @@
-﻿import { randomBytes, randomUUID, createHash, scrypt, timingSafeEqual } from "node:crypto";
+import { randomBytes, randomUUID, createHash, scrypt, timingSafeEqual } from "node:crypto";
 import { promisify } from "node:util";
 import { statement, schemaExec } from "./database.mjs";
 
@@ -32,8 +32,8 @@ export async function auth(req,res,action,input,json) {
   const username = String(input.username || "").trim().toLowerCase();
   const name = String(input.name || "").trim();
   const {role,password} = input;
-  if (!/^[a-z0-9][a-z0-9_.-]{2,39}$/.test(username) || typeof password !== "string" || password.length<10 || password.length>128)
-    return json(res,400,{error:"Use a 3–40 character username and a password of 10–128 characters."});
+  if (!/^[a-z0-9][a-z0-9_.-]{2,39}$/.test(username) || typeof password !== "string" || Array.from(password).length<4)
+    return json(res,400,{error:"Use a 3–40 character username and a password of at least 4 characters."});
   const address = process.env.VERCEL ? req.headers["x-real-ip"] || req.headers["x-forwarded-for"] : req.socket.remoteAddress;
   const bucket = hash(String(address)+":"+Math.floor(Date.now()/600000));
   const attempts = await statement("INSERT INTO loom_attempts VALUES (?,1) ON CONFLICT(bucket) DO UPDATE SET tries=loom_attempts.tries+1 RETURNING tries").get(bucket);

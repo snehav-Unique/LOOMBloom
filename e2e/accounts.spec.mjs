@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 
 test("customer checkout stays private across logout and sign-in",async ({page,browser})=>{
   const name="shop_"+randomUUID().slice(0,8);
-  const password=randomUUID();
+  const password="1234";
   page.on("pageerror",e=>console.log(e.message));
   await page.goto("/#register");
   const form = page.locator("#account-form");
@@ -14,6 +14,8 @@ test("customer checkout stays private across logout and sign-in",async ({page,br
   await expect(form).not.toContainText(/brand/i);
   await form.getByLabel("Display name").fill("Customer A");
   await page.locator('[name=username]').fill(name);
+  await page.locator('[name=password]').fill("123");
+  expect(await page.locator('[name=password]').evaluate(el=>el.validity.tooShort)).toBe(true);
   await page.locator('[name=password]').fill(password);
   await page.locator("#account-form button").click();
   await expect(page.locator("#logout")).toBeVisible();

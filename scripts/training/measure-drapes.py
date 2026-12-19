@@ -1,4 +1,4 @@
-﻿"""Collect local, normalized pose measurements from the first two story clips."""
+"""Collect local, normalized pose measurements from the first two story clips."""
 import cv2, mediapipe as mp
 import numpy as np
 import sys
@@ -7,7 +7,7 @@ from mediapipe.tasks.python import vision, BaseOptions
 options = vision.PoseLandmarkerOptions(base_options=BaseOptions(model_asset_path=".loom-data/vision/pose_landmarker_lite.task"))
 with vision.PoseLandmarker.create_from_options(options) as detector:
     for name in (sys.argv[1:] or ["l_ilkal","l_ikat"]):
-        cap = cv2.VideoCapture("textile-"+name+".webm")
+        cap = cv2.VideoCapture("assets/stories/textile-"+name+".webm")
         rows = []
         for i in range(int(cap.get(cv2.CAP_PROP_FRAME_COUNT))):
             ok,frame = cap.read()

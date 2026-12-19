@@ -30,6 +30,8 @@ test("restores brand, media, discovery, and customer requests", async ({ page, i
   await page.locator("#photo").setInputFiles({ name: "corrupt.jpg", mimeType: "image/jpeg", buffer: Buffer.from("not a JPEG") });
   await expect(page.locator("#media-status")).toContainText("Unable to open this photo");
   await button("Use sample transcript").click();
+  await page.locator("#photo").setInputFiles("assets/collection/collection-l_ikat.jpg");
+  await expect(page.locator("#media-status")).toContainText("Photo attached");
   await button("Attach demo photo and clip").click();
   await button("Generate editable draft").click();
   await page.getByLabel("Listing title").fill(listing);
@@ -42,6 +44,16 @@ test("restores brand, media, discovery, and customer requests", async ({ page, i
   await page.getByLabel("I approve these details and the media").check();
   await button("Approve & publish").click();
 
+  await expect(page.locator("#poster")).toHaveCount(0);
+  await page.getByRole("link",{name:"Ads",exact:true}).click();
+  await expect(page.locator("#save-poster")).toBeEnabled();
+  expect(await page.evaluate(async () => {
+    const item = Store.listing(document.querySelector("#ad-product").value);
+    const pic = await Art.loadDrawable(item);
+    const original = await (await fetch("/collection-l_ikat.jpg")).blob();
+    const bytes = await (await fetch(pic.img.src)).blob();
+    return [item.image.kind, bytes.size === original.size, pic.img.src === item.image.data];
+  })).toEqual(["upload",true,true]);
   const exported = page.waitForEvent("download", { timeout: 30000 });
   await button("Download promotional video").click();
   const video = await exported;
@@ -67,7 +79,7 @@ test("restores brand, media, discovery, and customer requests", async ({ page, i
   await button("Close").click();
 
   await signIn("customer");
-  await page.getByLabel("Search by photo").setInputFiles("collection.jpg");
+  await page.getByLabel("Search by photo").setInputFiles("assets/collection/collection.jpg");
   await expect(page.locator("#photo-match")).toContainText("Matching photo colours");
   await page.getByLabel("Listing language").selectOption("kn");
   await expect(page.locator('#shop-results [lang="kn"]').first()).toBeVisible();

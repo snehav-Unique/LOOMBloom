@@ -163,7 +163,8 @@ const Art = (() => {
   function loadDrawable(l) {
     return new Promise((resolve) => {
       const img = new Image();
-      const kind = (l.image || {}).kind || "svg";
+      const preview = collectionPreview(l);
+        const kind = preview ? "catalogue" : l.image?.kind || "svg";
       img.onload = () => {
         if (kind === "photo") {
           const w = img.naturalWidth / 3;
@@ -173,7 +174,7 @@ const Art = (() => {
         }
       };
       img.onerror = () => resolve(null);
-      img.src = kind === "photo" ? l.image.src : kind === "upload" ? l.image.data : svgUrl(garmentSVG(l));
+      img.src = preview || (kind === "photo" ? l.image.src : kind === "upload" ? l.image.data : svgUrl(garmentSVG(l)));
     });
   }
 
