@@ -30,6 +30,14 @@ const output = out + "/.vercel/output";
 const fn = output + "/functions/api.func";
 mkdirSync(fn,{recursive:true});
 cpSync(out+"/public",output+"/static",{recursive:true});
+// Serve the cached pose runtime from the same origin on mobile networks.
+const visionFiles = ["pose_landmarker_lite.task","vision_bundle.mjs",
+  ...["internal","nosimd_internal"].flatMap(name =>
+    ["js","wasm"].map(ext => "wasm/vision_wasm_"+name+"."+ext))];
+if (visionFiles.every(file => existsSync(".loom-data/vision/"+file))) {
+  mkdirSync(output+"/static/vision/wasm",{recursive:true});
+  for (const file of visionFiles) copyFileSync(".loom-data/vision/"+file,output+"/static/vision/"+file);
+}
 for (const file of ["accounts.mjs","server.mjs","database.mjs","fitting.mjs","lyzr.mjs","sourcing.mjs","js","seed.json","package.json"])
   cpSync(out+"/"+file,fn+"/"+file,{recursive:true});
 mkdirSync(fn+"/public",{recursive:true});

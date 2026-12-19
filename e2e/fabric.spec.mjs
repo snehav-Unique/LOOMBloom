@@ -21,6 +21,8 @@ test("fabric preview and metre checkout without blocking catalogue reads",async(
     };
   });
   await page.locator("#fitting-camera-on").click();
+  await expect(page.locator("#mirror-fit")).toHaveValue("auto");
+  await page.locator("#mirror-fit").selectOption("upper");
   await expect.poll(()=>page.locator("#fitting-drape").evaluate(c=>c.getContext("2d").getImageData(240,360,1,1).data[3])).toBeGreaterThan(0);
   await page.locator("#fitting-camera-off").click();
   await expect(preview).toBeVisible();

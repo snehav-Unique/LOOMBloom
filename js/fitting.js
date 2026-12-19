@@ -9,7 +9,7 @@ const Fitting = (() => {
   async function createDetector(mode) {
     visionRuntime ??= (async () => {
       const local = await fetch("/vision/pose_landmarker_lite.task",{method:"HEAD"}).then(r => r.ok &&
-        r.headers.get("Content-Type") === "application/octet-stream").catch(() => false);
+        !r.headers.get("Content-Type")?.includes("text/html")).catch(() => false);
       const vision = local ? location.origin + "/vision" : remoteVision;
       const model = local ? vision+"/pose_landmarker_lite.task" : remoteModel;
       const { FilesetResolver, PoseLandmarker } = await import(vision + "/vision_bundle.mjs");
@@ -111,6 +111,7 @@ const Fitting = (() => {
       ${saree ? "" : '<div id="kurta-preview" aria-label="Stitched kurta preview"></div>'}
       <div id="fitting-camera-panel" hidden>
         <div class="fitting-live-stage"><video id="fitting-camera" muted autoplay playsinline></video><canvas id="fitting-drape" aria-hidden="true"></canvas></div>
+        <p id="mirror-hint"></p>
         <label>Mirror fit<select id="mirror-fit"><option value="auto">Auto tracking</option><option value="upper">Manual · upper body</option><option value="lower">Manual · lower body</option></select></label>
         <div class="form-grid" id="mirror-adjust">
           <label>Size<input type="range" id="mirror-size" min="45" max="175" value="100"></label>
@@ -214,11 +215,13 @@ const Fitting = (() => {
               } catch { failed = true; task = null; }
             }
             const locked = draw(points,fit.value,size.value/100,y.value/100,-x.value/100);
-            find("#mirror-adjust").hidden = locked;
+            find("#mirror-adjust").hidden = fit.value === "auto";
             const next = locked ? "Live mirror is tracking your movement." :
               fit.value !== "auto" ? "Manual fit · adjust size and position." :
-              (failed ? "Tracking unavailable. " : task ? "No clear pose. " : "Loading tracking. ") +
-              "Adjust the guide or choose a manual fit.";
+              failed ? "Tracking unavailable. Choose a manual fit below." :
+              task ? "Step back or tilt down to show both shoulders and your chest." : "Loading body tracking�";
+            const hint = find("#mirror-hint");
+            if (hint.textContent !== next) hint.textContent = next;
             if (status.textContent !== next) status.textContent = next;
           }
           liveFrame = requestAnimationFrame(track);

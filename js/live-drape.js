@@ -16,20 +16,31 @@ const LiveDrape = (() => {
     const [hipSpan, hipY, kneeY, footY] = profile || [107,545,750,1018];
     const rows = [[11,253,205],[23,hipY,hipSpan],[25,kneeY,96],[31,footY,110]];
     const visible = p => p?.visibility >= .5 && p.x >= 0 && p.x <= 1 && p.y >= 0 && p.y <= 1;
-    const tracked = mode === "auto" && rows.find(([i]) => visible(points?.[i]) && visible(points[i+1]) &&
-      Math.abs(points[i].x-points[i+1].x) > .055);
+    // Face landmarks can veto a bad pose, but never size or anchor a garment.
+    const face = points?.slice(0,11).filter(visible) || [];
+    const pair = i => {
+      const a = points?.[i], b = points?.[i+1];
+      if (!visible(a) || !visible(b)) return false;
+      const span = Math.abs(a.x-b.x)*width;
+      if (span < width*.055 || Math.abs(a.y-b.y)*height > span*.65) return false;
+      if (i !== 11) return true;
+      const y = (a.y+b.y)*height/2;
+      return height-y > span*.24 && face.every(p => y-p.y*height > span*.14);
+    };
+    const tracked = mode === "auto" && rows.find(([i]) =>
+      (i === 11 || (!face.length && i !== 31)) && pair(i));
+    if (mode === "auto" && !tracked) return null;
     const [id, ref, span] = tracked || rows[mode === "lower" ? 1 : 0];
     const center = tracked ? midpoint(points[id],points[id+1]) :
       {x:.5 + shift, y:(mode === "lower" ? .12 : .29) + offset};
-    const scale = tracked ? clamp(Math.abs(points[id].x-points[id+1].x)*width/span,
-      height/1450, width/190) : Math.min(width/400,height/525)*zoom;
+    const scale = tracked ? Math.abs(points[id].x-points[id+1].x)*width/span : Math.min(width/400,height/525)*zoom;
     const result = Array.from({length:33}, (_,i) => tracked && points[i] ? points[i] : {x:0,y:0,z:0,visibility:0});
     let previous = -Infinity;
     for (const [i,y,w] of rows) {
       const a = result[i], b = result[i+1];
       const predicted = center.y + (y-ref)*scale/height;
-      if (visible(a) && visible(b) && (a.y+b.y)/2 > previous+.025 &&
-          Math.abs((a.y+b.y)/2-predicted) < 190*scale/height) {
+      if (tracked && y >= ref && pair(i) && (a.y+b.y)/2 > previous+.025 &&
+          Math.abs((a.y+b.y)/2-predicted) < 110*scale/height) {
         previous = (a.y+b.y)/2;
         continue;
       }
@@ -153,10 +164,15 @@ const LiveDrape = (() => {
         pose = null;
         return false;
       }
-      const {points,tracked} = fit(landmarks,width,height,mode,zoom,offset,shift,drapeProfiles[listing.id]);
+      const fitted = fit(landmarks,width,height,mode,zoom,offset,shift,drapeProfiles[listing.id]);
+      if (!fitted) {
+        pose = null;
+        return false;
+      }
+      const {points,tracked} = fitted;
       const pixels = points.map(({ x, y, z, visibility }, i) => ({
-        x: pose ? pose[i].x * .48 + x * width * .52 : x * width,
-        y: pose ? pose[i].y * .48 + y * height * .52 : y * height,
+        x: pose ? pose[i].x * .25 + x * width * .75 : x * width,
+        y: pose ? pose[i].y * .25 + y * height * .75 : y * height,
         z, visibility
       }));
       pose = pixels;
@@ -165,7 +181,7 @@ const LiveDrape = (() => {
       const knees = midpoint(pixels[25], pixels[26]);
       const feet = midpoint(pixels[31], pixels[32]);
       const vertical = (feet.y - shoulders.y) / (1018 - 253);
-      const shoulderScale = clamp(Math.abs(pixels[11].x - pixels[12].x) / 205, vertical * .76, vertical * 1.4);
+      const shoulderScale = Math.abs(pixels[11].x - pixels[12].x) / 205;
       const hipScale = clamp(shoulderScale * .75 + Math.abs(pixels[23].x - pixels[24].x) / 107 * .25,
         shoulderScale * .78, shoulderScale * 1.21);
       const tilt = clamp((pixels[11].y - pixels[12].y) / 205, -.17, .17);

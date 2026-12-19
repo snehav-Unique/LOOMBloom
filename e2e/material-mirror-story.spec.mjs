@@ -68,6 +68,21 @@ test("guest half-body mirror with local camera stream",async({page})=>{
     const c=document.createElement("canvas");c.width=480;c.height=720;
     const draw=LiveDrape.mesh(c,Store.listing("l_ilkal"));
     await new Promise(r=>setTimeout(r,400));
+    const frame = (span,y) => {
+      const p=[];
+      p[0]={x:.5,y:.2,visibility:1,z:0};
+      if (span) for (const j of [0,1]) p[11+j]={x:.5+(.5-j)*span,y,visibility:1,z:0};
+      draw(p);
+      const data=c.getContext("2d").getImageData(0,0,480,720).data;
+      let left=480,right=-1;
+      for(let i=3;i<data.length;i+=4) if(data[i]>100) {
+        const x=(i-3)/4%480;
+        left=Math.min(left,x);right=Math.max(right,x);
+      }
+      return Math.max(0,right-left+1);
+    };
+    const small=frame(.22,.4), large=frame(.48,.4);
+    if (!small || large<small*1.5 || frame(0) || frame(.4,.21)) throw Error("Incorrect torso tracking");
     return [11,23,25].map(i=>{
       const p=[];p[i]={x:.65,y:.25,visibility:1,z:0};p[i+1]={x:.35,y:.25,visibility:1,z:0};
       return draw(p);
