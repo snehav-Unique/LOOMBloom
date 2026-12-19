@@ -14,6 +14,16 @@ test("publish, find, request a customization and read the weaver reply", async (
   await page.goto("/");
   await signIn("weaver");
   await button("Start in English").click();
+  for (const [label, capture] of [["Choose from files", null], ["Record video", "environment"]]) {
+    await expect(page.locator("#video-sources")).toBeHidden();
+    await button("Product video").click();
+    const picker = page.waitForEvent("filechooser");
+    await button(label).click();
+    const chooser = await picker;
+    expect(await chooser.element().getAttribute("capture")).toBe(capture);
+    await chooser.setFiles("assets/stories/sample-product.webm");
+    await expect(page.locator("#media-status")).toContainText("Playable product video attached.");
+  }
   await button("Use sample transcript").click();
   await button("Attach demo photo and clip").click();
   await button("Generate editable draft").click();
@@ -80,4 +90,28 @@ test("publish, find, request a customization and read the weaver reply", async (
   await expect(dialog).toContainText("₹2,500");
   await expect(dialog).toContainText("15 days");
   expect(errors).toEqual([]);
+});
+
+test("weaver icons and sentence-by-sentence narration", async ({page}) => {
+  await page.addInitScript(() => {
+    window.spoken = [];
+    Object.defineProperty(window, "speechSynthesis", {value: {
+      getVoices: () => [{lang:"en-IN",localService:true}],
+      cancel() {},
+      speak(item) { window.spoken.push(item.text); window.currentLine = item; }
+    }});
+    window.SpeechSynthesisUtterance = class { constructor(text) { this.text = text; } };
+  });
+  await page.goto("/");
+  await accounts(page)("weaver");
+  await page.getByText("Start in English",{exact:true}).click();
+  await expect(page.locator("#dictate svg")).toBeVisible();
+  await expect(page.locator("#product-video svg")).toBeVisible();
+  const read = page.locator(".studio .studio-read").first();
+  await read.click();
+  await expect(read).toHaveText("Stop reading");
+  await page.evaluate(() => window.currentLine.onend());
+  expect(await page.evaluate(() => window.spoken.slice(-2).join(" "))).toContain("Record description");
+  await read.click();
+  await expect(read).toHaveText("Read aloud");
 });

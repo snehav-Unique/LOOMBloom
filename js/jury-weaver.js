@@ -39,23 +39,53 @@
     if (status) status.textContent = message;
   }
 
-  function speak() {
-    if (draft.step < 0 || draft.muted) return;
+  function speak(text, control) {
+    if (recognition || (!text && (draft.step < 0 || draft.muted))) return;
     const synth = window.speechSynthesis;
     const language = languages[draft.lang];
+    if (control && !$("#voice-status")) {
+      const status = document.createElement("p");
+      status.id = "voice-status";
+      status.setAttribute("role","status");
+      control.after(status);
+    }
     if (!synth) return voiceStatus(t("Read-aloud is unavailable. Step instructions are shown above."));
     const voice = synth.getVoices().find((entry) =>
       entry.lang.toLowerCase().split(/[-_]/)[0] === draft.lang && (draft.lang === "en" || entry.localService));
     if (!voice) return voiceStatus(t("This device has no matching voice available. Read the step instructions above."));
     synth.cancel();
-    activeSpeech = new SpeechSynthesisUtterance(language.instructions[draft.step]);
-    activeSpeech.lang = language.locale;
-    activeSpeech.voice = voice;
-    activeSpeech.onerror = (event) => {
-      if (!["canceled", "interrupted"].includes(event.error)) voiceStatus(t("Read-aloud failed. The step instructions are shown above."));
+    for (const other of main.querySelectorAll('.studio-read[aria-pressed="true"]')) {
+      other.setAttribute("aria-pressed","false");
+      other.replaceChildren(icon("sound"),t("Read aloud"));
+    }
+    const sentences = (text || language.instructions[draft.step]).split(/(?<=[.!?।])\s+/);
+    const finish = () => {
+      if (!control) return;
+      control.setAttribute("aria-pressed","false");
+      control.replaceChildren(icon("sound"),t("Read aloud"));
     };
+    const next = () => {
+      const utterance = activeSpeech = new SpeechSynthesisUtterance(sentences.shift());
+      utterance.lang = language.locale;
+      utterance.voice = voice;
+      utterance.onend = () => {
+        if (activeSpeech !== utterance) return;
+        if (sentences.length && !recognition && (!control || control.isConnected)) next();
+        else finish();
+      };
+      utterance.onerror = (event) => {
+        if (activeSpeech !== utterance) return;
+        finish();
+        if (!["canceled", "interrupted"].includes(event.error)) voiceStatus(t("Read-aloud failed. The step instructions are shown above."));
+      };
+      synth.speak(utterance);
+    };
+    if (control) {
+      control.setAttribute("aria-pressed","true");
+      control.replaceChildren(icon("stop"),t("Stop reading"));
+    }
     voiceStatus("");
-    synth.speak(activeSpeech);
+    next();
   }
 
   function stopRecognition() {
@@ -72,6 +102,7 @@
     }
     const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (!Recognition) return voiceStatus(t("Speech recognition is unavailable. Type or use the sample transcript."));
+    main.querySelector('.studio-read[aria-pressed="true"]')?.click();
     window.speechSynthesis?.cancel();
     recognition = new Recognition();
     recognition.lang = languages[draft.lang].locale;
@@ -86,12 +117,12 @@
     recognition.onerror = () => voiceStatus(t("Microphone permission or speech recognition failed. Type or use the sample transcript."));
     recognition.onend = () => {
       recognition = null;
-      button.textContent = t("Record description");
+      button.replaceChildren(icon("mic"), t("Record description"));
       if (statusText === listening) voiceStatus(t("Recording ended. You can edit the transcript."));
     };
     try {
       recognition.start();
-      button.textContent = t("Stop recording");
+      button.replaceChildren(icon("stop"), t("Stop recording"));
       voiceStatus(listening);
     } catch {
       stopRecognition();
@@ -189,8 +220,15 @@
         <label>${t("Editable transcript")}<textarea id="transcript" required maxlength="1800" rows="4" lang="${draft.lang}">${esc(draft.transcript)}</textarea></label>
         <div class="form-grid">
           <label>${t("Product photo")}<input type="file" id="photo" accept="image/jpeg,image/png,image/webp"></label>
-          <label>${t("Product video")}<input type="file" id="clip" accept="video/mp4,video/webm,video/quicktime,video/ogg"></label>
-          <label>${t("Record clip on phone")}<input type="file" id="camera-clip" accept="video/*" capture="environment"></label>
+          <div>
+            <button type="button" id="product-video" aria-expanded="false" aria-controls="video-sources">${t("Product video")}</button>
+            <div id="video-sources" class="actions" hidden>
+              <button type="button" class="quiet" data-source="clip">${t("Choose from files")}</button>
+              <button type="button" class="quiet" data-source="camera-clip">${t("Record video")}</button>
+            </div>
+            <input hidden type="file" id="clip" accept="video/mp4,video/webm,video/quicktime,video/ogg">
+            <input hidden type="file" id="camera-clip" accept="video/*" capture="environment">
+          </div>
         </div>
         <button type="button" id="sample-media" class="quiet">${t("Attach demo photo and clip")}</button>
         <p id="media-status" role="status">${draft.video ? (draft.video === sampleVideo ? t("Demo media attached.") : t("Product video attached.")) : t("A playable product video is required.")} ${draft.image ? t("Photo attached.") : ""}</p>
@@ -200,6 +238,21 @@
         <p id="draft-status" role="status"></p>
       </form></section>`);
     const form = $("#describe-form");
+    const videoButton = $("#product-video"), sources = $("#video-sources");
+    videoButton.onclick = () => {
+      sources.hidden = !sources.hidden;
+      videoButton.setAttribute("aria-expanded", String(!sources.hidden));
+    };
+    for (const button of sources.querySelectorAll("[data-source]")) {
+      button.onclick = () => {
+        const input = form.querySelector("#" + button.dataset.source);
+        input.value = "";
+        input.click();
+        sources.hidden = true;
+        videoButton.setAttribute("aria-expanded", "false");
+        videoButton.focus();
+      };
+    }
     let loading = 0;
     const mediaVersions = { photo: 0, clip: 0 };
     $("#dictate").onclick = dictate;
@@ -625,7 +678,71 @@
       }).join("") || "<p>Publish a listing or receive a request to see results.</p>"}</section>`);
   }
 
+  const paths = {
+    mic:"M9 5a3 3 0 0 1 6 0v7a3 3 0 0 1-6 0z M5 11a7 7 0 0 0 14 0 M12 18v4 M9 22h6",
+    stop:"M5 5h14v14H5z", video:"M2 5h13v14H2z M15 10l7-4v12l-7-4z",
+    record:"M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0 M16 12a4 4 0 1 1-8 0 4 4 0 1 1 8 0",
+    files:"M2 6V4h7l3 3h10v13H2z M2 10h20",
+    photo:"M2 3h20v18H2z M2 17l6-6 5 5 4-4 5 5 M17 7a1 1 0 1 0 0 2 1 1 0 1 0 0-2",
+    sound:"M3 9h4l5-5v16l-5-5H3z M16 8q4 4 0 8 M19 5q7 7 0 14",
+    mute:"M3 9h4l5-5v16l-5-5H3z M16 9l6 6 M22 9l-6 6",
+    text:"M5 3h14v18H5z M8 8h8 M8 12h8 M8 16h5",
+    download:"M12 2v13 M6 9l6 6 6-6 M3 16v5h18v-5",
+    back:"M20 12H4l7-7 M4 12l7 7", next:"M4 12h16l-7-7 M20 12l-7 7",
+    share:"M12 15V2l-5 5 M12 2l5 5 M5 11H3v10h18V11h-2"
+  };
+  function icon(name) {
+    const svg = document.createElementNS("http://www.w3.org/2000/svg","svg");
+    svg.setAttribute("viewBox","0 0 24 24");
+    svg.setAttribute("aria-hidden","true");
+    svg.classList.add("studio-icon");
+    const path = document.createElementNS(svg.namespaceURI,"path");
+    path.setAttribute("d",paths[name]);
+    svg.append(path);
+    return svg;
+  }
+
   function render(tab = "new", narrate = false) {
+    renderStudio(tab,narrate);
+    const icons = {dictate:"mic", replay:"sound", mute:draft.muted?"sound":"mute",
+      "product-video":"video", "sample-text":"text", "sample-media":"photo",
+      "share-kit":"share", back:"back", "save-video":"download", "save-copy":"download", "save-poster":"download"};
+    for (const button of main.querySelectorAll("button")) {
+      const name = icons[button.id] || (button.dataset.source === "clip" ? "files" :
+        button.dataset.source === "camera-clip" ? "record" : button.matches('[type="submit"]') ? "next" : null);
+      if (name) button.prepend(icon(name));
+    }
+    for (const input of main.querySelectorAll('label input[type="file"]')) {
+      input.closest("label").prepend(icon(input.id === "photo" ? "photo" : "video"));
+    }
+    // Read instructions on demand, without speaking typed values or interrupting dictation.
+    for (const section of main.querySelectorAll(".studio, .step-guide, #studio-story, section.panel.stack:not(.studio)")) {
+      const read = document.createElement("button");
+      read.type = "button";
+      read.className = "quiet studio-read";
+      read.setAttribute("aria-pressed","false");
+      read.append(icon("sound"),t("Read aloud"));
+      read.onclick = () => {
+        if (read.getAttribute("aria-pressed") === "true") {
+          window.speechSynthesis?.cancel();
+          activeSpeech = null;
+          read.replaceChildren(icon("sound"),t("Read aloud"));
+          read.setAttribute("aria-pressed","false");
+          return;
+        }
+        const text = [...section.querySelectorAll("h2,h3,p,small,legend,label,li,button")]
+          .filter(el => el !== read && el.getClientRects().length && !el.closest('[role="status"]') && !el.closest("li li"))
+          .map(el => [...el.childNodes].filter(n => n.nodeType === 3).map(n => n.textContent.trim()).join(" "))
+          .filter(Boolean).join(". ");
+        if (text) speak(text,read);
+      };
+      section.prepend(read);
+    }
+  }
+
+  function renderStudio(tab = "new", narrate = false) {
+    activeSpeech = null;
+    window.speechSynthesis?.cancel();
     const active = ["inbox", "brand", "results", "story", "ads"].includes(tab) ? tab : "new";
     main.lang = draft.lang;
     Jury.onLeave(() => { main.removeAttribute("lang"); stopRecognition(); window.speechSynthesis?.cancel(); });
@@ -646,11 +763,15 @@
         <div class="actions"><button class="quiet" id="replay">${t("Replay")}</button><button class="quiet" id="mute">${draft.muted ? t("Unmute") : t("Mute")}</button><button class="quiet" id="change-language">${draft.step === 3 ? t("New listing") : t("Change language")}</button></div>
         <p id="voice-status" class="muted" role="status"></p>
       </section>`);
-    $("#replay").onclick = () => { draft.muted = false; $("#mute").textContent = t("Mute"); speak(); };
+    $("#replay").onclick = () => { draft.muted = false; $("#mute").replaceChildren(icon("mute"), t("Mute")); speak(); };
     $("#mute").onclick = () => {
       draft.muted = !draft.muted;
-      $("#mute").textContent = draft.muted ? t("Unmute") : t("Mute");
-      if (draft.muted) window.speechSynthesis?.cancel(); else speak();
+      $("#mute").replaceChildren(icon(draft.muted ? "sound" : "mute"), draft.muted ? t("Unmute") : t("Mute"));
+      if (draft.muted) {
+        main.querySelector('.studio-read[aria-pressed="true"]')?.click();
+        activeSpeech = null;
+        window.speechSynthesis?.cancel();
+      } else speak();
     };
     $("#change-language").onclick = () => {
       stopRecognition();

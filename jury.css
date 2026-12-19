@@ -297,3 +297,13 @@ summary { width: fit-content; min-height: 38px; cursor: pointer; font-weight: 65
 .order-count { display:flex; gap:.65rem; align-items:center; flex-wrap:wrap; }
 .order-count input { width:5rem; text-align:center; }
 .order-count button { min-width:44px; padding:.6rem; }
+
+.studio-icon {
+  width: 1.25em; height: 1.25em; vertical-align: middle; margin-inline-end: .45em;
+  fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round;
+  stroke-linejoin: round; pointer-events: none;
+}
+#video-sources { margin-top: .5rem; flex-wrap: wrap; }
+[data-source="camera-clip"] .studio-icon { color: #b33424; fill: currentColor; fill-rule: evenodd; }
+.studio-read { justify-self: start; min-height: 44px; margin-bottom: .5rem; }
+.studio-read[aria-pressed="true"] { background: var(--indigo); color: white; }
