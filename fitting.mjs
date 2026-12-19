@@ -60,9 +60,9 @@ async function garmentReference(id, listings) {
   if (listing && (!listing.published || listing.garment !== "saree")) return null;
   const uploaded = listing?.image?.kind === "upload" && imageFile(listing.image.data);
   if (uploaded) return { image: uploaded, type: "flat-lay" };
-  const ref = modeled.has(id) ? "fitting" : catalogue.has(id) ? "collection" : null;
+  const ref = modeled.has(id) ? "fitting" : (catalogue.has(id) || /^saree_([1-9]|[1-6]\d|70)$/.test(id)) ? "collection" : null;
   if (!ref) return null;
-  const bytes = await readFile(new URL(`./${ref}-${id}.jpg`, import.meta.url));
+  const bytes = await readFile(new URL(`./${process.env.VERCEL ? "public/" : ""}${ref}-${id}.jpg`, import.meta.url));
   return { image: new Blob([bytes], { type: "image/jpeg" }), type: ref === "fitting" ? "model" : "flat-lay" };
 }
 

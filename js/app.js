@@ -17,7 +17,7 @@
   const EXAMPLES = [
     "blue and black combination desi saree",
     "red silk saree for wedding under ₹15000, 10 pieces",
-    "indigo block print kurta, 50 pcs in 3 weeks",
+    "indigo striped running fabric, 50 metres in 3 weeks",
     "नीली और काली सूती साड़ी 2500 रुपये तक, 30 पीस",
     "ಕೆಂಪು ಹತ್ತಿ ಸೀರೆ ಜರಿ ಅಂಚು, 20 ತುಂಡುಗಳು ಸಂಕ್ರಾಂತಿಗೆ"
   ];
@@ -40,6 +40,9 @@
     toast.tm = setTimeout(() => el.classList.remove("show"), 3000);
   }
   function go(hash) { if (location.hash === hash) route(); else location.hash = hash; }
+  window.addEventListener("loombloom:save-error", (event) => setTimeout(() => toast(event.detail === 409
+    ? "Another browser saved changes first. Reload and try again."
+    : "Could not save to the database. Check that the server is running."), 0));
 
   function openModal(content, cls = "") {
     modal.className = cls;
@@ -89,6 +92,7 @@
 
   /* Live speech-to-text in any listed language. Returns the recognizer, or null if unsupported. */
   function startListening(lang, onText, onEnd) {
+    AutoSpeech.cancel();
     const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (!SR) return null;
     const r = new SR();
@@ -100,7 +104,10 @@
       for (let i = 0; i < e.results.length; i++) text += e.results[i][0].transcript + (e.results[i].isFinal ? " " : "");
       onText(text.replace(/\s+/g, " ").trim());
     };
-    r.onerror = (e) => { if (e.error !== "aborted" && e.error !== "no-speech") toast("🎙 " + e.error); };
+    r.onerror = (e) => {
+      if (e.error === "language-not-supported") toast("Try automatic voice input or type instead.");
+      else if (e.error !== "aborted" && e.error !== "no-speech") toast("🎙 " + e.error);
+    };
     r.onend = () => onEnd && onEnd();
     try { r.start(); } catch { return null; }
     return r;
@@ -174,6 +181,8 @@
 
   /* ============ router ============ */
   function route() {
+    AutoSpeech.cancel();
+    Store.refresh();
     const hash = location.hash || "#/";
     const [path, query] = hash.slice(1).split("?");
     const parts = path.split("/").filter(Boolean);
@@ -191,6 +200,7 @@
 
     const [area, page, extra] = parts;
     if (area === "c" && page) return viewPublic(page, params.get("src") || "link");
+    if (area === "stories") return viewStories(page);
     if (area === "buyer") {
       if (!s || s.role !== "buyer" || !Store.buyer()) return viewBuyerLogin();
       if (page === "foryou") return viewForYou();
@@ -203,6 +213,7 @@
       if (page === "inbox") return viewInbox();
       if (page === "results") return viewResults();
       if (page === "brand") return viewBranding();
+      if (page === "stories") return viewStoryEditor(extra);
       return viewWeaverHome(extra);
     }
     if (s && s.role === "buyer" && Store.buyer()) return go("#/buyer/find");
@@ -253,6 +264,7 @@
       $("#entry-lang").focus();
     };
     $("#reset-demo").onclick = () => { Store.reset(); toast("✓"); route(); };
+    $("#reset-demo").hidden = Store.databaseMode;
   }
 
   /* ============ buyer: login ============ */
@@ -284,7 +296,7 @@
     $("#buyer-form").onsubmit = (e) => {
       e.preventDefault();
       const f = new FormData(e.target);
-      Store.loginBuyer({ name: f.get("name"), type: f.get("type"), gstin: f.get("gstin"), prefLang: f.get("prefLang") });
+      if (!Store.loginBuyer({ name: f.get("name"), type: f.get("type"), gstin: f.get("gstin"), prefLang: f.get("prefLang") })) return;
       const back = ui.returnTo; ui.returnTo = null;
       go(back || "#/buyer/find");
     };
@@ -314,6 +326,7 @@
           <a href="#/buyer/find" ${active === "find" ? 'aria-current="page"' : ""}>🔎 ${t("nav_search")}</a>
           <a href="#/buyer/foryou" ${active === "foryou" ? 'aria-current="page"' : ""}>✨ ${t("nav_foryou")}${fy ? ` <span class="count">${fy}</span>` : ""}</a>
           <a href="#/buyer/requests" ${active === "requests" ? 'aria-current="page"' : ""}>📨 ${t("nav_requests")}${open ? ` <span class="count">${open}</span>` : ""}</a>
+          <a href="#/stories" lang="en" ${active === "stories" ? 'aria-current="page"' : ""}>Maker stories</a>
         </nav>
         <div class="topbar-end">
           <label class="lang-select" title="${t("pref_lang")}">${languageIcon}<span class="sr-only">${t("pref_lang")}</span>
@@ -350,6 +363,7 @@
               <button type="button" class="mic" id="q-mic" aria-label="${t("speak")}" title="${t("speak")}">🎙️</button>
               <button class="btn primary" type="submit">${t("search_btn")}</button>
             </form>
+            <button type="button" class="btn ghost small" id="q-auto">Speak in any supported language</button>
             <div class="examples"><span>${t("try_label")}</span>${EXAMPLES.map((e) => `<button type="button" class="chip ghost" data-ex="${esc(e)}">${esc(e)}</button>`).join("")}</div>
           </div>
           <div id="mode-photo" ${ui.mode === "photo" ? "" : "hidden"}>
@@ -368,6 +382,7 @@
       tab.onclick = () => { ui.mode = tab.dataset.mode; viewFind(); };
     }
     $("#q-form").onsubmit = (e) => { e.preventDefault(); runSearch($("#q").value); };
+    AutoSpeech.bind($("#q-auto", v), $("#q", v), { translate: true });
     for (const c of $$("[data-ex]", v)) c.onclick = () => { $("#q").value = c.dataset.ex; runSearch(c.dataset.ex); };
     $("#q-mic").onclick = () => {
       const mic = $("#q-mic");
@@ -418,7 +433,7 @@
           <p class="label">${t("colours_found")}</p>
           <div class="sw-row">${ui.intent.colours.map((c) => `${swatch(c)}<span>${esc(AI.word("colour", c, I18N.lang))}</span>`).join("")}</div>
           <p class="label">${t("select_garment")}</p>
-          <div class="chips">${["saree", "kurta", "dupatta", "stole"].map((g) => `<button type="button" class="chip ${ui.intent.garment === g ? "on" : ""}" data-g="${g}">${GARMENT_ICON[g]} ${esc(AI.word("garment", g, I18N.lang))}</button>`).join("")}</div>
+          <div class="chips">${Store.catalogueTypes.map((g) => `<button type="button" class="chip ${ui.intent.garment === g ? "on" : ""}" data-g="${g}">${GARMENT_ICON[g]} ${esc(AI.word("garment", g, I18N.lang))}</button>`).join("")}</div>
         </div>
       </div>`;
     for (const c of $$("[data-g]", box)) c.onclick = () => {
@@ -459,7 +474,7 @@
       renderUnderstood(); renderResults();
     };
     const save = $("#save-req");
-    if (save) save.onclick = () => { Store.saveRequest(i.raw); toast("🔖 " + t("saved_request")); viewFind(); };
+    if (save) save.onclick = () => { if (Store.saveRequest(i.raw)) { toast("🔖 " + t("saved_request")); viewFind(); } };
   }
 
   function resultCard(r, source) {
@@ -565,6 +580,7 @@
         <p class="eyebrow">${GARMENT_ICON[l.garment] || ""} ${esc(AI.word("garment", l.garment, L))}${w.place ? ` · ${esc(w.place)}` : ""}</p>
         <h2>${esc(d.name)}</h2>
         <p class="by">${t("by")} <strong>${esc(l.brand)}</strong> ${trustBadge(l.weaverId)} ${l.boosted ? `<span class="tag boosted">🚀 ${t("boosted")}</span>` : ""}</p>
+        ${Store.stories(l.weaverId).length ? `<a class="btn ghost small" lang="en" href="#/stories/${encodeURIComponent(l.weaverId)}">Read the maker’s stories</a>` : ""}
         ${translated ? `<p class="translated">🌐 ${t("auto_translated")} ${esc(I18N.langName(origLang))} · <button class="link" id="toggle-orig">${t("show_original")}</button></p>` : ""}
         <p class="story">${esc(d.story)} ${sayBtn(`${d.name}. ${d.story}`, L)}</p>
         <blockquote class="orig" id="orig" lang="${esc(origLang)}" hidden>${esc(original).replace(/\n/g, "<br>")}</blockquote>
@@ -644,7 +660,7 @@
       <label class="field">${t("your_note")}<textarea id="s-note" rows="3"></textarea></label>
       <button class="btn primary wide" id="s-send">${t("send")} →</button>`);
     bindSteppers(w);
-    $("#s-send", w).onclick = () => { Store.send({ listingId: l.id, type: "sample", qty: stepVal(w, "s-qty"), note: $("#s-note", w).value.trim() }); sent(l); };
+    $("#s-send", w).onclick = () => { if (Store.send({ listingId: l.id, type: "sample", qty: stepVal(w, "s-qty"), note: $("#s-note", w).value.trim() })) sent(l); };
   }
 
   function trialDialog(l) {
@@ -659,7 +675,7 @@
     bindSteppers(w, (_, v) => { $("#t-n", w).textContent = v; $("#t-total", w).textContent = money(v * l.price); });
     $("#t-pay", w).onclick = () => {
       const q = stepVal(w, "t-qty");
-      Store.send({ listingId: l.id, type: "trial", qty: q, amount: q * l.price, note: $("#t-note", w).value.trim() });
+      if (!Store.send({ listingId: l.id, type: "trial", qty: q, amount: q * l.price, note: $("#t-note", w).value.trim() })) return;
       sent(l);
     };
   }
@@ -673,7 +689,7 @@
     $("#c-send", w).onclick = () => {
       const note = $("#c-note", w).value.trim();
       if (!note) { $("#c-note", w).focus(); return; }
-      Store.send({ listingId: l.id, type: "contact", note });
+      if (!Store.send({ listingId: l.id, type: "contact", note })) return;
       sent(l);
     };
   }
@@ -691,7 +707,7 @@
     $("#a-studio", w).onclick = () => openStudio(l);
     $("#a-send", w).onclick = () => {
       const changes = $$("input:checked", w).map((x) => x.value);
-      Store.send({ listingId: l.id, type: "alter", changes, qty: stepVal(w, "a-qty"), note: $("#a-note", w).value.trim() });
+      if (!Store.send({ listingId: l.id, type: "alter", changes, qty: stepVal(w, "a-qty"), note: $("#a-note", w).value.trim() })) return;
       sent(l);
     };
   }
@@ -810,7 +826,7 @@
       if (!layers.length && !S.pins.length) { toast(t("add_layer_first")); return; }
       $("#send-idea", w).disabled = true;
       const image = await compositeIdea(l, S);
-      Store.send({ listingId: l.id, type: "idea", layers, pins: S.pins.map((p, n) => ({ n: n + 1, note: p.note })), note: $("#idea-note", w).value.trim(), image });
+      if (!Store.send({ listingId: l.id, type: "idea", layers, pins: S.pins.map((p, n) => ({ n: n + 1, note: p.note })), note: $("#idea-note", w).value.trim(), image })) return;
       sent(l);
     };
     apply();
@@ -874,7 +890,7 @@
   function viewPublic(id, src) {
     const l = Store.listing(id);
     const s = Store.session();
-    if (!l) { app.innerHTML = `<div class="center-msg"><p>404</p><a class="btn ghost" href="#/">Loom &amp; Bloom</a></div>`; return; }
+    if (!l?.published || !Store.inCatalogue(l)) { app.innerHTML = `<div class="center-msg"><p>404</p><a class="btn ghost" href="#/">Loom &amp; Bloom</a></div>`; return; }
     if (!(s && s.role === "weaver" && s.id === l.weaverId) && !sessionStorageSeen(id, src)) Store.view(id, src);
     const L = I18N.lang;
     app.innerHTML = `
@@ -945,7 +961,7 @@
     $("#weaver-form").onsubmit = (e) => {
       e.preventDefault();
       const f = new FormData(e.target);
-      Store.loginWeaver({ brand: f.get("brand"), lang: f.get("lang") });
+      if (!Store.loginWeaver({ brand: f.get("brand"), lang: f.get("lang") })) return;
       go("#/weaver/home");
     };
   }
@@ -972,6 +988,7 @@
         <a href="#/weaver/inbox" ${active === "inbox" ? 'aria-current="page"' : ""}><span class="ic">✉️${unread ? `<span class="count">${unread}</span>` : ""}</span><span>${t("w_inbox")}</span></a>
         <a href="#/weaver/results" ${active === "results" ? 'aria-current="page"' : ""}><span class="ic">📈</span><span>${t("w_results")}</span></a>
         <a href="#/weaver/brand" ${active === "brand" ? 'aria-current="page"' : ""}><span class="ic" aria-hidden="true">◈</span><span>Brand</span></a>
+        <a href="#/weaver/stories" lang="en" ${active === "stories" ? 'aria-current="page"' : ""}><span class="ic" aria-hidden="true">◫</span><span>Stories</span></a>
       </nav>
       <main id="view" class="view weaver-view" data-trust="${tr.score}"></main>`;
     $("#w-lang-top").onchange = (e) => { w.lang = e.target.value; Store.save(); route(); };
@@ -1217,6 +1234,7 @@
           <label class="lang-select big">🗣️ <select id="v-lang" aria-label="${t("weaver_lang")}">${VOICE_LANGS.map((l) => `<option value="${l.code}" ${l.code === D.lang ? "selected" : ""}>${l.name}</option>`).join("")}</select></label>
           <button type="button" class="big-mic" id="v-mic" aria-label="${t("record")}"><span>🎙️</span></button>
           <p class="mic-label" id="v-state">${supported ? t("record") : t("no_voice_input")}</p>
+          <button type="button" class="btn ghost small" id="v-auto">Detect spoken language</button>
           <button type="button" class="btn ghost small" id="v-sample">▶ ${t("sample_voice")}</button>
         </div>
         <div class="voice-right">
@@ -1228,6 +1246,7 @@
       </div>`;
     const ta = $("#v-text", box), nextBtn = $("#v-next", box), mic = $("#v-mic", box), state = $("#v-state", box);
     ta.oninput = () => { D.transcript = ta.value; nextBtn.disabled = !ta.value.trim(); };
+    AutoSpeech.bind($("#v-auto", box), ta);
     $("#v-lang", box).onchange = (e) => { D.lang = e.target.value; ta.lang = D.lang; };
     let mediaRec = null, chunks = [], stream = null;
     const stopAll = () => {
@@ -1268,7 +1287,7 @@
       if (window.speechSynthesis) speechSynthesis.cancel();
       const m = AI.understandMaker(D.transcript);
       const colours = m.colours.length ? m.colours : D.palette.slice(0, 2);
-      D.attrs = { garment: m.garment || "saree", fabric: m.fabric, colours, styles: m.styles, occasion: m.occasion };
+      D.attrs = { garment: Store.catalogueTypes.includes(m.garment) ? m.garment : "saree", fabric: m.fabric, colours, styles: m.styles, occasion: m.occasion };
       D.terms = {
         price: m.price || 1500, leadDays: m.leadDays || 14, capacity: m.capacity || null,
         minQty: m.minQty || 10, trialQty: 3
@@ -1288,7 +1307,7 @@
         <div class="card-pane">
           <h2>🪪 ${t("design_card")}</h2>
           <p class="label">${t("garment")}</p>
-          <div class="chips" id="g-chips">${Object.keys(LEX.garment).map((g) => `<button type="button" class="chip ${A.garment === g ? "on" : ""}" data-g="${g}">${GARMENT_ICON[g]} ${esc(AI.word("garment", g, L))}</button>`).join("")}</div>
+          <div class="chips" id="g-chips">${Store.catalogueTypes.map((g) => `<button type="button" class="chip ${A.garment === g ? "on" : ""}" data-g="${g}">${GARMENT_ICON[g]} ${esc(AI.word("garment", g, L))}</button>`).join("")}</div>
           <p class="label">${t("fabric")}</p>
           <div class="chips">${Object.keys(LEX.fabric).map((f) => `<button type="button" class="chip ${A.fabric === f ? "on" : ""}" data-f="${f}">🧶 ${esc(AI.word("fabric", f, L))}</button>`).join("")}</div>
           <p class="label">${t("colours")}</p>
@@ -1439,8 +1458,10 @@
       l.published = true;
       l.title = AI.draft(l, "en").name;
       if (!Store.publish(l)) {
-        // Storage full (large photo + audio): keep the listing without the recording.
-        l.audio = null; Store.publish(l);
+        if (Store.databaseMode || !l.audio) return;
+        // The static demo can hit the browser storage limit with photo and audio.
+        l.audio = null;
+        if (!Store.publish(l)) return;
       }
       D.published = l.id;
       publishedPanel(box, l);
@@ -1513,7 +1534,7 @@
         </li>`;
       }).join("")}</ul>` : `<div class="empty-big"><span>✉️</span><p>${t("inbox_empty")}</p></div>`}`;
     for (const p of $$("[data-pic]", v)) p.append(Art.imageEl(Store.listing(p.dataset.pic)));
-    for (const b of $$("[data-accept]", v)) b.onclick = () => { Store.setStatus(b.dataset.accept, "accepted", "✓ " + t("status_accepted")); toast("✓"); viewInbox(); };
+    for (const b of $$("[data-accept]", v)) b.onclick = () => { if (Store.setStatus(b.dataset.accept, "accepted", "✓ " + t("status_accepted"))) { toast("✓"); viewInbox(); } };
     for (const b of $$("[data-reply]", v)) b.onclick = () => replyDialog(b.dataset.reply);
     msgs.forEach((m) => { if (m.type === "trial") m.seen = true; });
     Store.save();
@@ -1525,8 +1546,11 @@
     box.innerHTML = `<h2>🎙️ ${t("reply")}</h2>
       <button type="button" class="big-mic" id="r-mic" aria-label="${t("record")}"><span>🎙️</span></button>
       <label class="field">${t("type_instead")}<textarea id="r-text" rows="3" lang="${w.lang}"></textarea></label>
+      <button type="button" class="btn ghost small" id="r-auto">Detect spoken language</button>
       <button class="btn primary wide" id="r-send">${t("send")} →</button>`;
     openModal(box);
+    AutoSpeech.bind($("#r-auto", box), $("#r-text", box));
+    ui.cleanups.push(AutoSpeech.cancel);
     $("#r-mic", box).onclick = () => {
       const mic = $("#r-mic", box);
       if (ui.recognizer) { ui.recognizer.stop(); return; }
@@ -1538,7 +1562,7 @@
     $("#r-send", box).onclick = () => {
       const txt = $("#r-text", box).value.trim();
       if (!txt) return;
-      Store.setStatus(id, "accepted", txt);
+      if (!Store.setStatus(id, "accepted", txt)) return;
       closeModal(); toast("✓ " + t("sent")); viewInbox();
     };
   }
@@ -1599,6 +1623,161 @@
   }
 
   /* ============ marketplace assistant ============ */
+  const storyLabels = {
+    origin: ["How it began", "Where did the idea come from, or who taught you the technique?"],
+    technique: ["How we make it", "Describe the yarn, dye, loom, border or other details that make it distinctive."],
+    evolution: ["How it has changed", "What have you adapted over time, and what did you keep?"]
+  };
+  const topicLabel = (topic) => topic === "fabric" ? "Material" : "Saree";
+
+  function storyVisual(story) {
+    const frame = document.createElement("div");
+    frame.className = "story-visual";
+    if (story.image) {
+      const image = document.createElement("img");
+      image.src = story.image;
+      image.alt = "";
+      frame.append(image);
+    } else {
+      const listing = Store.published().find((item) => item.id === story.listingId && item.weaverId === story.weaverId);
+      if (listing) frame.append(Art.imageEl(listing));
+    }
+    return frame;
+  }
+
+  function openStory(story) {
+    const maker = Store.weaver(story.weaverId);
+    const body = openModal(`
+      <section class="story-reader" lang="en" aria-label="Maker story">
+        <p class="story-progress" aria-hidden="true">${Store.storyChapters.map(() => "<span></span>").join("")}</p>
+        <p class="eyebrow">${esc(maker.brand)}${maker.place ? ` · ${esc(maker.place)}` : ""}${story.demo ? " · Demo story" : ""}</p>
+        <h2>${esc(story.title)}</h2>
+        <div class="story-chapter" aria-live="polite"></div>
+        <div class="story-controls"><button class="btn ghost" type="button" data-prev>← Previous</button>
+          <button class="btn primary" type="button" data-next>Next →</button></div>
+      </section>`, "maker-story-modal");
+    $(".story-reader", body).insertBefore(storyVisual(story), $(".story-chapter", body));
+    const prev = $("[data-prev]", body);
+    const next = $("[data-next]", body);
+    const steps = Store.storyChapters;
+    let position = 0;
+    function show() {
+      const key = steps[position];
+      $(".story-chapter", body).innerHTML = `<p class="eyebrow">Chapter ${position + 1} of ${steps.length}</p>
+        <h3>${storyLabels[key][0]}</h3><p class="story-copy" lang="${esc(story.lang)}">${esc(story[key])}</p>
+        ${sayBtn(story[key], esc(story.lang))}`;
+      $$(".story-progress span", body).forEach((step, index) => step.classList.toggle("complete", index <= position));
+      prev.disabled = position === 0;
+      next.textContent = position === steps.length - 1 ? "Done" : "Next →";
+      if (window.speechSynthesis) speechSynthesis.cancel();
+    }
+    prev.onclick = () => { if (position > 0) { position--; show(); if (prev.disabled) next.focus(); } };
+    next.onclick = () => { if (position === steps.length - 1) closeModal(); else { position++; show(); } };
+    $(".story-reader", body).onkeydown = (event) => {
+      if (event.key === "ArrowLeft" && position > 0) { event.preventDefault(); prev.click(); }
+      if (event.key === "ArrowRight" && position < steps.length - 1) { event.preventDefault(); next.click(); }
+    };
+    show();
+    next.focus();
+  }
+
+  function viewStories(wid) {
+    const maker = wid && Store.weaver(wid);
+    const stories = wid && !maker ? [] : Store.stories(wid);
+    let view;
+    if (Store.session()?.role === "buyer") view = buyerShell("stories");
+    else {
+      app.innerHTML = `<header class="topbar slim"><a class="wordmark" href="#/">Loom <i>&amp;</i> Bloom</a></header><main class="view" id="view"></main>`;
+      view = $("#view");
+    }
+    view.innerHTML = `<section lang="en"><header class="page-head">
+      ${wid ? '<a href="#/stories">← All maker stories</a>' : ""}
+      <h1>${maker ? esc(maker.brand) + " stories" : "Maker stories"}</h1>
+      <p class="muted">The people and techniques behind handwoven sarees and materials.</p>
+      </header><div class="story-shelf"></div>
+      ${stories.length ? "" : '<p class="muted">There are no stories to show yet.</p>'}</section>`;
+    const shelf = $(".story-shelf", view);
+    stories.forEach((story) => {
+      const owner = Store.weaver(story.weaverId);
+      const card = document.createElement("button");
+      card.type = "button";
+      card.className = "story-card";
+      card.innerHTML = `<span class="story-kicker">${topicLabel(story.topic)}${story.demo ? " · Demo" : ""}</span>
+        <strong>${esc(story.title)}</strong><span>${esc(owner.brand)}</span>`;
+      card.prepend(storyVisual(story));
+      card.onclick = () => openStory(story);
+      shelf.append(card);
+    });
+  }
+
+  function viewStoryEditor(id) {
+    const maker = Store.weaver();
+    const view = weaverShell("stories");
+    const stories = Store.stories(maker.id);
+    const editing = stories.find((story) => story.id === id && !story.demo);
+    const listings = Store.byWeaver(maker.id).filter((item) => item.published);
+    view.innerHTML = `<section lang="en"><header class="page-head"><h1>Tell your story</h1>
+      <p class="muted">Show buyers how your saree or material began, how you make it, and how your work has changed.</p>
+      <a href="#/stories/${encodeURIComponent(maker.id)}">View your public story page ↗</a></header>
+      <div class="story-editor"><form class="form" id="story-form">
+        <h2>${editing ? "Edit story" : "New story"}</h2>
+        <label>Title <input name="title" maxlength="90" value="${esc(editing?.title)}" required></label>
+        <label>Story about <select name="topic">
+          ${Store.catalogueTypes.map((topic) => `<option value="${topic}" ${editing?.topic === topic ? "selected" : ""}>${topicLabel(topic)}</option>`).join("")}
+        </select></label>
+        <label>Related collection (optional) <select name="listingId"></select></label>
+        <label>Cover photo (optional) <input name="cover" type="file" accept="image/*"></label>
+        <p class="muted">You can use the collection photo or upload a photo of the loom, yarn or finished piece.</p>
+        ${Store.storyChapters.map((key) => `<label>${storyLabels[key][0]}
+          <textarea name="${key}" rows="3" maxlength="700" placeholder="${storyLabels[key][1]}" required>${esc(editing?.[key])}</textarea></label>
+          <div><button type="button" class="btn ghost small" data-dictate="${key}">Dictate this chapter</button></div>`).join("")}
+        <div class="row"><button class="btn primary" type="submit">${editing ? "Save story" : "Publish story"}</button>
+          ${editing ? '<a href="#/weaver/stories">New story</a>' : ""}</div>
+        <p role="status" id="story-status"></p>
+      </form>
+      <aside><h2>Your stories</h2>${stories.length ? `<ul class="story-posts">${stories.map((story, index) => `<li>
+        <strong>${esc(story.title)}</strong> <button class="link" type="button" data-read="${index}">View</button>
+        ${story.demo ? "<small>Demo story</small>" : `<a href="#/weaver/stories/${encodeURIComponent(story.id)}">Edit</a>`}
+        </li>`).join("")}</ul>` : '<p class="muted">Your published stories will appear here.</p>'}</aside></div></section>`;
+    const form = $("#story-form", view);
+    for (const button of $$("[data-dictate]", form)) AutoSpeech.bind(button, form.elements.namedItem(button.dataset.dictate));
+    const status = $("#story-status", view);
+    const topic = form.elements.namedItem("topic");
+    const related = form.elements.namedItem("listingId");
+    function options(selected) {
+      related.innerHTML = '<option value="">No collection selected</option>' + listings.filter((item) => item.garment === topic.value)
+        .map((item) => `<option value="${esc(item.id)}">${esc(textFor(item, I18N.lang).name)}</option>`).join("");
+      if (selected) related.value = selected;
+    }
+    options(editing?.listingId);
+    topic.onchange = () => options();
+    for (const button of $$("[data-read]", view)) button.onclick = () => openStory(stories[+button.dataset.read]);
+    form.onsubmit = async (event) => {
+      event.preventDefault();
+      const values = Object.fromEntries(new FormData(form));
+      if (["title", ...Store.storyChapters].some((key) => !values[key].trim())) {
+        status.textContent = "Add a title and text for all three chapters.";
+        return;
+      }
+      const submit = $("button[type=submit]", form);
+      submit.disabled = true;
+      try {
+        const image = values.cover.size ? (await readImage(values.cover, 720)).data : editing?.image;
+        if (!form.isConnected || Store.session()?.id !== maker.id) return;
+        if (!Store.publishStory({ ...values, id: editing?.id, image })) {
+          status.textContent = "Could not save the story. Check the collection or try a smaller photo.";
+          return;
+        }
+        viewStoryEditor(editing?.id);
+        $("#story-status").textContent = editing ? "Story updated." : "Story published. Buyers can read it under Maker stories.";
+      } catch {
+        status.textContent = "Could not read that photo. Try a different image.";
+      } finally {
+        submit.disabled = false;
+      }
+    };
+  }
+
   agentButton.onclick = () => {
     const session = Store.session();
     if (!session) return;
@@ -1618,9 +1797,12 @@
           <input id="agent-input" type="text" maxlength="1000" placeholder="Type a message" required>
           <button class="btn primary" type="submit">Send</button>
         </form>
+        <button type="button" class="btn ghost small" id="agent-auto">Speak to Loom Assistant</button>
       </section>`, "agent-modal");
     const log = $(".agent-log", body);
     const input = $("#agent-input", body);
+    AutoSpeech.bind($("#agent-auto", body), input, { translate: true });
+    ui.cleanups.push(AutoSpeech.cancel);
     input.focus();
 
     function send(message) {

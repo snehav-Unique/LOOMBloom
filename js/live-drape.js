@@ -4,31 +4,39 @@ const LiveDrape = (() => {
     "l_ilkal", "l_ilkal2", "l_ikat", "l_checks", "l_gadwal_checks_small", "l_gadwal_blue_slow",
     "l_gadwal_blue_premium", "l_kanchi", "l_jamdani", "l_mangalagiri", "l_tussar"
   ]);
-  const required = [0, 7, 8, 11, 12, 23, 24, 25, 26, 27, 28, 31, 32];
+  const generated = id => /^saree_([1-9]|[1-6]\d|70)$/.test(id);
   const bands = [0, 253, 355, 440, 545, 645, 750, 835, 925, 1018, 1086];
   const columns = [0, 181, 270, 362, 454, 543, 724];
   const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
   const midpoint = (a, b) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, z: (a.z + b.z) / 2 });
 
-  function upright(points, width, height) {
-    if (!points || !required.every((i) => {
-      const p = points[i];
-      return p?.visibility >= .62 && p.x > .018 && p.x < .982 && p.y > .018 && p.y < .982;
-    })) return false;
-    const shoulders = midpoint(points[11], points[12]);
-    const hips = midpoint(points[23], points[24]);
-    const knees = midpoint(points[25], points[26]);
-    const feet = midpoint(points[31], points[32]);
-    const body = feet.y - shoulders.y;
-    const neck = shoulders.y - points[0].y;
-    const torso = hips.y - shoulders.y;
-    const span = Math.abs(points[11].x - points[12].x);
-    return body > .38 && body < .84 && neck > .055 * body && points[0].y - .87 * neck > .025 &&
-      torso > body * .29 && torso < body * .53 &&
-      knees.y - hips.y > .13 * body && feet.y - knees.y > .20 * body &&
-      span * width > .14 * body * height &&
-      Math.abs(points[11].y - points[12].y) * height < span * width * .32 &&
-      Math.abs(shoulders.z - hips.z) * width < torso * height * .78;
+  // Project missing rows beyond the viewport instead of compressing a full
+  // garment into a cropped frame. Coordinates stay in camera space.
+  function fit(points, width, height, mode, zoom, offset, shift, profile) {
+    const [hipSpan, hipY, kneeY, footY] = profile || [107,545,750,1018];
+    const rows = [[11,253,205],[23,hipY,hipSpan],[25,kneeY,96],[31,footY,110]];
+    const visible = p => p?.visibility >= .5 && p.x >= 0 && p.x <= 1 && p.y >= 0 && p.y <= 1;
+    const tracked = mode === "auto" && rows.find(([i]) => visible(points?.[i]) && visible(points[i+1]) &&
+      Math.abs(points[i].x-points[i+1].x) > .055);
+    const [id, ref, span] = tracked || rows[mode === "lower" ? 1 : 0];
+    const center = tracked ? midpoint(points[id],points[id+1]) :
+      {x:.5 + shift, y:(mode === "lower" ? .12 : .29) + offset};
+    const scale = tracked ? clamp(Math.abs(points[id].x-points[id+1].x)*width/span,
+      height/1450, width/190) : Math.min(width/400,height/525)*zoom;
+    const result = Array.from({length:33}, (_,i) => tracked && points[i] ? points[i] : {x:0,y:0,z:0,visibility:0});
+    let previous = -Infinity;
+    for (const [i,y,w] of rows) {
+      const a = result[i], b = result[i+1];
+      const predicted = center.y + (y-ref)*scale/height;
+      if (visible(a) && visible(b) && (a.y+b.y)/2 > previous+.025 &&
+          Math.abs((a.y+b.y)/2-predicted) < 190*scale/height) {
+        previous = (a.y+b.y)/2;
+        continue;
+      }
+      previous = Math.max(previous+80*scale/height,predicted);
+      for (let j=0;j<2;j++) result[i+j] = {x:center.x+(.5-j)*w*scale/width,y:previous,z:0,visibility:0};
+    }
+    return {points:result, tracked:!!tracked};
   }
 
   function triangle(ctx, image, source, target) {
@@ -59,15 +67,45 @@ const LiveDrape = (() => {
     const ctx = canvas.getContext("2d");
     const image = new Image();
     if (catalogue.has(listing.id)) image.src = "mirror-" + listing.id + ".png";
+    let surface = image;
+    if (generated(listing.id) || listing.image?.kind === "upload") {
+      const cloth = new Image();
+      image.src = "mirror-l_ilkal.png";
+      cloth.src = Art.collectionPreview(listing) || listing.image.data;
+      surface = null;
+      Promise.all([image.decode(), cloth.decode()]).then(() => {
+        // Tile the flat centre of the folded fabric through the existing drape alpha mask.
+        const layer = document.createElement("canvas");
+        layer.width = 724;
+        layer.height = 1086;
+        const paint = layer.getContext("2d");
+        paint.drawImage(image, 0, 0, 724, 1086);
+        paint.globalCompositeOperation = "source-atop";
+        for (let y = 0; y < 1086; y += 96) {
+          for (let x = 0; x < 724; x += 144) {
+            paint.save();
+            paint.translate(x + 72, y + 48);
+            paint.scale(x % 288 ? -1 : 1, y % 192 ? -1 : 1);
+            paint.drawImage(cloth, cloth.width*.28, cloth.height*.15, cloth.width*.30, cloth.height*.30, -72, -48, 144, 96);
+            paint.restore();
+          }
+        }
+        paint.globalAlpha = .44;
+        paint.globalCompositeOperation = "luminosity";
+        paint.drawImage(image, 0, 0, 724, 1086);
+        surface = layer;
+      }).catch(() => { surface = null; });
+    }
     let pose;
 
-    return (points) => {
+    return (landmarks, mode="auto", zoom=1, offset=0, shift=0) => {
       const { width, height } = canvas;
       ctx.clearRect(0, 0, width, height);
-      if (!upright(points, width, height) || !image.naturalWidth) {
+      if (!width || !height || !surface || !image.naturalWidth) {
         pose = null;
         return false;
       }
+      const {points,tracked} = fit(landmarks,width,height,mode,zoom,offset,shift,drapeProfiles[listing.id]);
       const pixels = points.map(({ x, y, z, visibility }, i) => ({
         x: pose ? pose[i].x * .48 + x * width * .52 : x * width,
         y: pose ? pose[i].y * .48 + y * height * .52 : y * height,
@@ -114,7 +152,7 @@ const LiveDrape = (() => {
       for (let y = 0; y < rows.length - 1; y++) {
         for (let x = 0; x < columns.length - 1; x++) {
           for (const corners of [[[y, x], [y, x + 1], [y + 1, x]], [[y, x + 1], [y + 1, x + 1], [y + 1, x]]]) {
-            triangle(ctx, image, corners.map(([r, c]) => sourceGrid[r][c]),
+            triangle(ctx, surface, corners.map(([r, c]) => sourceGrid[r][c]),
               corners.map(([r, c]) => targetGrid[r][c]));
           }
         }
@@ -146,9 +184,9 @@ const LiveDrape = (() => {
         ctx.stroke();
       }
       ctx.restore();
-      return true;
+      return tracked;
     };
   }
 
-  return { mesh, supports: (id) => catalogue.has(id) };
+  return { mesh, supports: l => catalogue.has(l.id) || generated(l.id) || l.image?.kind === "upload" };
 })();

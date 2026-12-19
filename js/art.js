@@ -128,8 +128,8 @@ const Art = (() => {
   ]);
 
   function collectionPreview(l) {
-    return l.image?.kind !== "upload" && collectionPreviews.has(l.id)
-      ? `collection-${l.id}.jpg` : null;
+    return l.image?.kind !== "upload" && (collectionPreviews.has(l.id) || /^saree_([1-9]|[1-6]\d|70)$/.test(l.id))
+      ? `collection-${l.id}.jpg${l.id.startsWith("saree_") ? "?fold=2" : ""}` : null;
   }
 
   /* Returns an element showing the listing's picture. */

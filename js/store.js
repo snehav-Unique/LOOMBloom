@@ -109,8 +109,8 @@ const Store = (() => {
           (type === "trial" && (!Number.isSafeInteger(listing.price) || listing.price < 1 ||
             (Number.isInteger(listing.stock) && quantity > listing.stock))))) return null;
     const request = {
-      id: uid("req_"), listingId: listing.id, weaverId: listing.weaverId,
-      buyerId: role, buyerName: role === "customer" ? "Demo Customer" : "Demo Boutique",
+      id: "req_"+crypto.randomUUID(), listingId: listing.id, weaverId: listing.weaverId,
+      buyerId: role, accountId:state.session?.id, buyerName:state.session?.name,
       type, at: Date.now(), status: type === "standard" ? "accepted" : "requested",
       thread: [], note: String(input.note || "").slice(0, 600),
       spec: type === "custom" ? { version: 1, zones: { ...input.spec }, preview: "garment-v1", ...(input.pins?.length ? { pins: input.pins } : {}) } : null,
@@ -118,7 +118,7 @@ const Store = (() => {
     };
     if (type === "standard") request.quote = { version: 1, amount: listing.price, days: listing.leadDays || null };
     if (type === "trial") {
-      request.status = "paid";
+      request.status = "accepted";
       request.quote = { version: 1, amount: listing.price * quantity, days: listing.leadDays || null };
     }
     state.messages.unshift(request);
@@ -133,7 +133,14 @@ const Store = (() => {
     if (!prior || (role !== "weaver" && role !== prior.buyerId) || hasContact(input.text)) return false;
     const request = structuredClone(prior);
     const pending = ["requested", "clarifying", "quoted"].includes(request.status);
-    if (action === "message" && input.text?.trim()) {
+    const seeded = state.weavers[prior.weaverId]?.seeded;
+    if (action==="sampleQuote" && seeded && prior.status==="requested") {
+      const item=state.listings.find(l=>l.id===prior.listingId);
+      request.quote={amount:item.price*(Number(prior.requirements?.quantity)||1),days:item.leadDays||7,version:1};
+      request.status="quoted";
+    } else if (action==="sampleDispatch" && seeded && prior.status==="paid") {
+      request.status="dispatched";
+    } else if (action === "message" && input.text?.trim()) {
       request.thread.push({ role, text: input.text.trim().slice(0, 600), at: Date.now() });
     } else if (role === "weaver" && action === "quote" && pending &&
         Number.isSafeInteger(input.amount) && input.amount > 0 && Number.isSafeInteger(input.days) && input.days > 0) {
@@ -147,6 +154,8 @@ const Store = (() => {
     } else if (role === prior.buyerId && action === "accept" && prior.status === "quoted" && prior.quote?.version === input.version) {
       request.status = "accepted";
     } else if (role === prior.buyerId && action === "pay" && prior.status === "accepted" && prior.quote?.amount > 0) {
+      if (input.amount !== undefined && (input.amount !== prior.quote.amount || input.version !== prior.quote.version)) return false;
+      if (input.method) request.paymentMethod = input.method;
       request.status = "paid";
     } else if (role === "weaver" && action === "dispatch" && prior.status === "paid") {
       request.status = "dispatched";
@@ -167,6 +176,29 @@ const Store = (() => {
   let state;
   let revision = null;
   let databaseMode = false;
+  const shared = typeof location !== "undefined" && /^https?:$/.test(location.protocol);
+  let checking = false;
+  async function checkUpdates() {
+    if (!shared || checking || document.hidden) return;
+    checking = true;
+    try {
+      const response = await fetch("/api/marketplace?revision=1", {cache:"no-store",signal:AbortSignal.timeout(10000)});
+      if (!response.ok) throw new Error("Shared database unavailable");
+      const latest = await response.json();
+      if ((latest.user?.id || null) !== (state.session?.id || null)) return location.reload();
+      if (latest.revision > revision || !databaseMode) {
+        const full = await fetch("/api/marketplace", {cache:"no-store", signal:AbortSignal.timeout(15000)});
+        if (!full.ok) throw new Error("Shared database unavailable");
+        const snapshot = await full.json();
+        if (snapshot.data && snapshot.revision > revision) {
+          applySnapshot(snapshot);
+          window.dispatchEvent(new Event("loombloom:updated"));
+        }
+      }
+    } catch {
+      window.dispatchEvent(new Event("loombloom:disconnected"));
+    } finally { checking = false; }
+  }
 
   // The existing Store API returns immediately, so database mode uses blocking
   // requests to the local server. Web deployments should migrate callers to async.
@@ -187,21 +219,21 @@ const Store = (() => {
     databaseMode = true;
     revision = snapshot.revision;
     if (snapshot.data) {
-      const { session, uiLang } = state;
-      state = { ...snapshot.data, session, uiLang };
+      const { uiLang } = state;
+      state = { ...snapshot.data, session:snapshot.user || null, uiLang };
     }
   }
 
   function refresh() {
     if (!databaseMode) return;
     const snapshot = databaseRequest("GET");
-    if (snapshot?.status === 200 && snapshot.revision !== revision) applySnapshot(snapshot);
+    if (snapshot?.status === 200 && (snapshot.revision !== revision || snapshot.user?.id !== state.session?.id)) applySnapshot(snapshot);
   }
 
   function load() {
     let preferences;
     try {
-      const raw = localStorage.getItem(KEY);
+      const raw = shared ? null : localStorage.getItem(KEY);
       state = raw ? JSON.parse(raw) : seed();
       preferences = JSON.parse(localStorage.getItem(SESSION_KEY));
     } catch {
@@ -212,7 +244,8 @@ const Store = (() => {
     if (!state.listings.some((listing) => listing.id === "l_cotton_yardage") && state.weavers.w_sharada?.seeded) {
       state.listings.push(seed().listings.find((listing) => listing.id === "l_cotton_yardage"));
     }
-    databaseMode = preferences?.database === true;
+    addSarees(state);
+    databaseMode = false;
     const snapshot = databaseRequest("GET");
     if (snapshot?.status === 200) {
       if (preferences) Object.assign(state, { session: preferences.session, uiLang: preferences.uiLang });
@@ -226,14 +259,14 @@ const Store = (() => {
   function savePreferences() {
     try {
       const { session, uiLang } = state;
-      localStorage.setItem(SESSION_KEY, JSON.stringify({ session, uiLang, database: true }));
+      localStorage.setItem(SESSION_KEY, JSON.stringify({ uiLang, database: true }));
     } catch { /* The database remains available if browser storage is disabled. */ }
   }
 
   function save() {
     if (databaseMode) {
       const { session, uiLang, ...data } = state;
-      const result = databaseRequest("PUT", { revision, data });
+      const result = databaseRequest("PUT", { revision, data, accountId:session?.id });
       if (result?.status === 200) {
         revision = result.revision;
         savePreferences();
@@ -242,12 +275,21 @@ const Store = (() => {
       window.dispatchEvent(new CustomEvent("loombloom:save-error", { detail: result?.status }));
       return false;
     }
+    if (shared) {
+      window.dispatchEvent(new CustomEvent("loombloom:save-error"));
+      return false;
+    }
     try { localStorage.setItem(KEY, JSON.stringify(state)); return true; }
     catch { return false; } // storage full or blocked: the demo keeps working in memory
   }
-  function reset() { if (!databaseMode) { state = seed(); save(); } }
+  function reset() { if (!databaseMode) { state = seed(); addSarees(state); save(); } }
 
   load();
+  if (shared) {
+    setInterval(checkUpdates, 15000);
+    window.addEventListener("focus", checkUpdates);
+    document.addEventListener("visibilitychange", checkUpdates);
+  }
 
   return {
     get state() { return state; },
@@ -349,6 +391,7 @@ const Store = (() => {
       return false;
     },
     view(id, source) {
+      if (shared && (!state.session || source!=="link")) return;
       const l = this.listing(id);
       if (!l) return;
       const key = source === "link" ? "link" : source === "feed" ? "feed" : "search";

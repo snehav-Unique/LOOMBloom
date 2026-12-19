@@ -194,7 +194,7 @@
         </div>
         <button type="button" id="sample-media" class="quiet">${t("Attach demo photo and clip")}</button>
         <p id="media-status" role="status">${draft.video ? (draft.video === sampleVideo ? t("Demo media attached.") : t("Product video attached.")) : t("A playable product video is required.")} ${draft.image ? t("Photo attached.") : ""}</p>
-        <small>${t("Use fictional or demo-cleared media. Approved uploads become visible to all local demo roles.")}</small>
+        <small>${t("Use fictional or demo-cleared media. Approved listings are visible to everyone.")}</small>
         <label class="check"><input type="checkbox" id="agent-consent" ${draft.consent ? "checked" : ""}> ${t("Allow Lyzr to process this transcript. Use product details only.")}</label>
         <button type="submit">${t("Generate editable draft")}</button>
         <p id="draft-status" role="status"></p>
@@ -345,7 +345,7 @@
 
   function listing() {
     const d = draft.fields;
-    const maker = Store.weaver() || Store.weaver("w_sharada");
+    const maker = Store.weaver();
     return {
       id: draft.id ||= Store.uid("l_"), weaverId: maker.id, brand: maker.brand,
       title: d.title, garment: d.garment, fabric: d.fabric, colours: d.colour ? [d.colour.toLowerCase()] : [],
@@ -507,10 +507,10 @@
   }
 
   function brand() {
-    const maker = Store.weaver() || Store.weaver("w_sharada");
+    const maker = Store.weaver();
     const selected = Branding.template(maker.branding?.template);
     main.insertAdjacentHTML("beforeend", `<section class="panel studio"><h2>${t("Your brand")}</h2><p>Publishing as <strong>${esc(maker.brand)}</strong></p>
-      <form id="brand-form" class="stack"><label>${t("Demo brand name")}<input name="brand" required maxlength="80" value="${esc(maker.brand)}"></label>
+      <form id="brand-form" class="stack"><label>${t("Brand name")}<input name="brand" required maxlength="80" value="${esc(maker.brand)}"></label>
         <label>${t("Promotion style")}<select name="style">${Object.entries(Branding.templates).map(([id, item]) =>
           `<option value="${id}" ${item === selected ? "selected" : ""}>${esc(item.name)}</option>`).join("")}</select></label>
         <button>${t("Save brand")}</button></form>
@@ -521,14 +521,11 @@
       event.preventDefault();
       const values = formValues(form);
       if (!values.brand.trim() || Store.hasContact(values.brand)) return notice("Enter a brand name without contact details.");
-      const next = Store.loginWeaver({ brand: values.brand, lang: draft.lang });
-      if (!next) return notice("Could not save this demo brand.");
-      const prior = next.branding;
-      next.branding = { template: values.style };
-      if (!Store.save()) { next.branding = prior; return notice("Could not save promotion style."); }
-      if (next.id !== maker.id) draft = { step: -1, lang: draft.lang, transcript: "", muted: false };
+      const previous = {...maker};
+      Object.assign(maker,{brand:values.brand.trim(), lang:draft.lang,branding:{template:values.style}});
+      if (!Store.save()) { Object.assign(maker,previous); return notice("Could not save your brand."); }
       render("brand");
-      notice("Demo brand saved.");
+      notice("Brand saved.");
     };
     for (const button of main.querySelectorAll("[data-kit]")) button.onclick = () => {
       const item = Store.listing(button.dataset.kit);
@@ -537,10 +534,61 @@
     };
   }
 
+  async function videoStory() {
+    main.insertAdjacentHTML("beforeend", `<form id="studio-story" class="panel stack">
+      <h2>Video story</h2><p>Share a short clip of your craft on the public customer page. Publishing replaces your previous story.</p>
+      <label>Choose video · MP4, WebM or MOV up to 4 MB<input required type="file" accept="video/mp4,video/webm,video/quicktime"></label>
+      <video hidden playsinline controls></video>
+      <div class="actions"><button disabled>Publish story</button><button class="quiet" type="button" hidden>Remove story</button></div>
+      <p role="status"></p></form>`);
+    const form = $("#studio-story"), input = form.querySelector("input"), video = form.querySelector("video");
+    const [publish, remove] = form.querySelectorAll("button"), status = form.querySelector("[role=status]");
+    let preview;
+    Jury.onLeave(() => {
+      main.removeAttribute("lang");
+      stopRecognition();
+      window.speechSynthesis?.cancel();
+      if (preview) URL.revokeObjectURL(preview);
+    });
+    input.onchange = () => {
+      if (preview) URL.revokeObjectURL(preview);
+      const file = input.files[0];
+      publish.disabled = video.hidden = true;
+      status.textContent = "";
+      if (!file || file.size > 4000000) { status.textContent = "Choose a clip up to 4 MB."; return; }
+      video.onloadedmetadata = () => { publish.disabled = false; };
+      video.onerror = () => { status.textContent = "Cannot play this clip. Try MP4 (H.264)."; publish.disabled = true; };
+      video.src = preview = URL.createObjectURL(file);
+      video.hidden = false;
+    };
+    async function update(method) {
+      publish.disabled = remove.disabled = input.disabled = true;
+      try {
+        const response = await fetch("/api/stories",{method,body:method==="PUT" ? input.files[0] : undefined});
+        if (!response.ok) throw new Error();
+        await videoStoryRefresh();
+        status.textContent = method==="PUT" ? "Published to the customer shop." : "Story removed.";
+      } catch { status.textContent = "Could not update the story. Check your connection and sign-in."; }
+      finally { input.disabled = remove.disabled = false; publish.disabled = !input.files.length; }
+    }
+    form.onsubmit = event => { event.preventDefault(); update("PUT"); };
+    remove.onclick = () => update("DELETE");
+    async function videoStoryRefresh() {
+      const {mine} = await (await fetch("/api/stories")).json();
+      if (!form.isConnected || (!input.disabled && input.files.length)) return;
+      input.value = "";
+      video.onloadedmetadata = video.onerror = null;
+      video.hidden = remove.hidden = !mine;
+      if (mine) video.src = "/api/stories/"+mine;
+      else video.removeAttribute("src");
+    }
+    await videoStoryRefresh().catch(() => { status.textContent = "Could not load your current story."; });
+  }
+
   function results() {
     const records = Store.state.messages.filter((request) => Array.isArray(request.thread));
     main.insertAdjacentHTML("beforeend", `<section class="panel studio"><h2>${t("Listing results")}</h2>
-      ${Store.published().filter((item) => records.some((request) => request.listingId === item.id) || item.approvedAt).map((item) => {
+      ${Store.byWeaver(Store.session().id).filter((item) => records.some((request) => request.listingId === item.id) || item.approvedAt).map((item) => {
         const requests = records.filter((request) => request.listingId === item.id);
         const count = (kind) => requests.filter((request) => request.type === kind).length;
         return `<article class="result-entry"><h3>${esc(item.title)}</h3><dl class="facts">
@@ -553,14 +601,15 @@
   }
 
   function render(tab = "new", narrate = false) {
-    const active = ["inbox", "brand", "results"].includes(tab) ? tab : "new";
+    const active = ["inbox", "brand", "results", "story"].includes(tab) ? tab : "new";
     main.lang = draft.lang;
     Jury.onLeave(() => { main.removeAttribute("lang"); stopRecognition(); window.speechSynthesis?.cancel(); });
     main.innerHTML = title(t("Weaver Studio"), t("Bring your weave to market"),
-      t("List as {brand} and handle requests for the demo weavers.", { brand: Store.weaver()?.brand || "Sharada Handlooms" }))
-      + `<nav class="tabs" aria-label="${t("Weaver Studio")}">${Object.entries({ new: "Listing Studio", brand: "Brand", inbox: "Requests", results: "Results" }).map(([key, text]) =>
+      t("Publish as {brand} and manage your own requests.", { brand: esc(Store.weaver().brand) }))
+      + `<nav class="tabs" aria-label="${t("Weaver Studio")}">${Object.entries({ new: "Listing Studio", brand: "Brand", story: "Video story", inbox: "Requests", results: "Results" }).map(([key, text]) =>
         `<a href="#weaver/${key}" ${key === active ? 'aria-current="page"' : ""}>${t(text)}</a>`).join("")}</nav>`;
     if (active === "inbox") return Jury.renderRequests("weaver");
+    if (active === "story") return videoStory();
     if (active === "brand") return brand();
     if (active === "results") return results();
     if (draft.step < 0) return chooseLanguage();

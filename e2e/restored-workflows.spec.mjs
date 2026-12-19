@@ -1,3 +1,4 @@
+import { accounts } from "./auth.mjs";
 ﻿import { readFile } from "node:fs/promises";
 import { expect, test } from "@playwright/test";
 
@@ -15,12 +16,15 @@ test("restores brand, media, discovery, and customer requests", async ({ page, i
   const dialog = page.getByRole("dialog");
   const request = (name) => page.locator(".request-row").filter({ hasText: name }).filter({ hasText: listing }).getByRole("button", { name: "Open request" });
 
+  const signIn=accounts(page);
+  await page.goto("/");
+  await signIn("weaver");
   await page.goto("/#/weaver/brand");
-  await page.getByLabel("Demo brand name").fill(brand);
+  await page.getByLabel("Brand name").fill(brand);
   await button("Save brand").click();
   await expect(page.getByText(brand, { exact: true })).toBeVisible();
   await page.reload();
-  await expect(page.getByLabel("Demo brand name")).toHaveValue(brand);
+  await expect(page.getByLabel("Brand name")).toHaveValue(brand);
   await page.getByRole("link", { name: "Listing Studio" }).click();
   await button("Start in English").click();
   await page.locator("#photo").setInputFiles({ name: "corrupt.jpg", mimeType: "image/jpeg", buffer: Buffer.from("not a JPEG") });
@@ -62,7 +66,7 @@ test("restores brand, media, discovery, and customer requests", async ({ page, i
   await expect(dialog).toContainText(brand);
   await button("Close").click();
 
-  await page.goto("/#customer");
+  await signIn("customer");
   await page.getByLabel("Search by photo").setInputFiles("collection.jpg");
   await expect(page.locator("#photo-match")).toContainText("Matching photo colours");
   await page.getByLabel("Listing language").selectOption("kn");
@@ -85,8 +89,10 @@ test("restores brand, media, discovery, and customer requests", async ({ page, i
   await button("Request paid trial").click();
   await dialog.getByLabel("Quantity").fill("3");
   await expect(dialog).toContainText("₹6,450");
-  await button("Submit demo paid trial").click();
-  await expect(dialog).toContainText("Demo paid");
+  await button("Review trial order").click();
+  await button("Continue to payment").click();
+  await page.locator(".payment-sheet [type=submit]").click();
+  await expect(dialog).toContainText("Order confirmed");
   await button("Close").click();
   await page.getByRole("button", { name: "View " + listing, exact: true }).click();
   await button("Customize").click();
@@ -96,13 +102,14 @@ test("restores brand, media, discovery, and customer requests", async ({ page, i
   await button("Send customization request").click();
   await expect(dialog).toContainText(pinNote);
 
+  await signIn("weaver");
   await page.goto("/#weaver/inbox");
   await request("Sample request").click();
   await expect(dialog.locator("dd")).toHaveText(["2"]);
   await button("Close").click();
   await request("Paid trial").click();
   await expect(dialog.locator("dd")).toHaveText(["3"]);
-  await expect(dialog).toContainText("Demo paid");
+  await expect(dialog).toContainText("Order confirmed");
   await button("Close").click();
   await request("Customization").click();
   await expect(dialog.locator(".photo-pin")).toHaveText("1");
@@ -113,6 +120,7 @@ test("restores brand, media, discovery, and customer requests", async ({ page, i
   await page.goto("/#weaver/results");
   const results = page.locator(".result-entry").filter({ hasText: listing });
   await expect(results.locator("dd")).toHaveText(["1", "1", "1", "1", "1"]);
+  await signIn("customer");
   await page.goto("/#customer/orders");
   await request("Customization").click();
   await expect(dialog).toContainText("We received the pin.");

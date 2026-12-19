@@ -19,7 +19,19 @@ const VOICE_LANGS = [
   { code: "pa", name: "ਪੰਜਾਬੀ", speech: "pa-IN" },
   { code: "or", name: "ଓଡ଼ିଆ", speech: "or-IN" },
   { code: "as", name: "অসমীয়া", speech: "as-IN" },
-  { code: "ur", name: "اردو", speech: "ur-IN" }
+  { code: "ur", name: "اردو", speech: "ur-IN" },
+  ...[
+    ["ne", "नेपाली", "ne-NP"], ["si", "සිංහල", "si-LK"], ["my", "မြန်မာ", "my-MM"],
+    ["ar", "العربية", "ar-SA"], ["fa", "فارسی", "fa-IR"], ["he", "עברית", "he-IL"],
+    ["zh", "普通话", "zh-CN"], ["yue", "粵語", "yue-HK"], ["ja", "日本語", "ja-JP"],
+    ["ko", "한국어", "ko-KR"], ["id", "Bahasa Indonesia", "id-ID"], ["ms", "Bahasa Melayu", "ms-MY"],
+    ["th", "ไทย", "th-TH"], ["vi", "Tiếng Việt", "vi-VN"], ["fil", "Filipino", "fil-PH"],
+    ["fr", "Français", "fr-FR"], ["es", "Español", "es-ES"], ["pt", "Português", "pt-BR"],
+    ["de", "Deutsch", "de-DE"], ["it", "Italiano", "it-IT"], ["nl", "Nederlands", "nl-NL"],
+    ["ru", "Русский", "ru-RU"], ["uk", "Українська", "uk-UA"], ["pl", "Polski", "pl-PL"],
+    ["tr", "Türkçe", "tr-TR"], ["el", "Ελληνικά", "el-GR"], ["sv", "Svenska", "sv-SE"],
+    ["sw", "Kiswahili", "sw-KE"], ["am", "አማርኛ", "am-ET"], ["af", "Afrikaans", "af-ZA"]
+  ].map(([code, name, speech]) => ({ code, name, speech }))
 ];
 
 const STRINGS = {

@@ -1,3 +1,4 @@
+import { accounts } from "./auth.mjs";
 ﻿import { expect, test } from "@playwright/test";
 
 test("publish, find, request a customization and read the weaver reply", async ({ page, isMobile }) => {
@@ -6,12 +7,12 @@ test("publish, find, request a customization and read the weaver reply", async (
   const reply = "Maroon is available. I can finish in 15 days.";
   const errors = [];
   page.on("pageerror", (error) => errors.push(error.message));
-  const role = (name) => page.getByRole("navigation", { name: "Marketplace roles" }).getByRole("link", { name });
+  const signIn = accounts(page);
   const button = (name) => page.getByRole("button", { name, exact: true });
   const findRequest = () => page.locator(".request-row").filter({ hasText: title }).getByRole("button", { name: "Open request" });
 
   await page.goto("/");
-  await role("Weaver").click();
+  await signIn("weaver");
   await button("Start in English").click();
   await button("Use sample transcript").click();
   await button("Attach demo photo and clip").click();
@@ -31,12 +32,13 @@ test("publish, find, request a customization and read the weaver reply", async (
   await expect(page.getByRole("heading", { name: "Published to the marketplace" })).toBeVisible();
 
   await page.reload();
-  await role("Customer").click();
+  await signIn("customer");
   const filterSummary = page.getByText("Filter the collection", { exact: true });
   const filters = page.locator("#shop-filters");
   if (!(await filters.isVisible())) await filterSummary.click();
-  await filters.getByLabel("Region").fill("Karnataka");
-  await filters.getByLabel("Max ₹ per unit").fill("2200");
+  await expect(filters.getByLabel("Region")).toHaveCount(0);
+  await filters.getByLabel("Max ₹ per unit").selectOption("2175");
+  await page.getByLabel("Search the collection").fill(title);
   await button("Find weaves").click();
   await expect(page.getByRole("heading", { name: "Exact matches" })).toBeVisible();
   await button(title).click();
@@ -58,7 +60,7 @@ test("publish, find, request a customization and read the weaver reply", async (
   await expect(dialog).toContainText("Awaiting weaver");
   await button("Close").click();
 
-  await role("Weaver").click();
+  await signIn("weaver");
   await page.getByRole("navigation", { name: "Weaver Studio" }).getByRole("link", { name: "Requests" }).click();
   await findRequest().click();
   await expect(dialog).toContainText(notes);
@@ -71,7 +73,7 @@ test("publish, find, request a customization and read the weaver reply", async (
   await expect(dialog).toContainText("Quote ready");
   await button("Close").click();
 
-  await role("Customer").click();
+  await signIn("customer");
   await page.getByRole("link", { name: "Requests & orders" }).click();
   await findRequest().click();
   await expect(dialog).toContainText(reply);

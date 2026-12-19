@@ -1,7 +1,9 @@
+﻿import { accounts } from "./auth.mjs";
 import { expect, test } from "@playwright/test";
 
 test("customer stories have playable clips and open the matching order page", async ({ page }) => {
-  await page.goto("/#/customer");
+  await page.goto("/");
+  await accounts(page)("customer");
   const cards = page.locator(".textile-card");
   const dialog = page.getByRole("dialog");
   await expect(cards).toHaveCount(6);
@@ -28,7 +30,7 @@ test("customer stories have playable clips and open the matching order page", as
     await expect(dialog.getByRole("link", { name: "Shared listing link" })).toHaveAttribute("href", new RegExp("#/c/" + listingId + "$"));
     await expect(dialog.getByRole("button", { name: /Order one/ })).toBeVisible();
     if (listingId === "l_ilkal") {
-      await dialog.getByText("Read the weaver’s story", { exact: true }).click();
+      await dialog.getByText("Watch the weaver’s story", { exact: true }).click();
       await dialog.getByRole("button", { name: "Read the textile story" }).click();
       await expect(dialog.getByRole("heading", { name: title })).toBeVisible();
       await dialog.getByRole("button", { name: "Back to product" }).click();

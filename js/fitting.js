@@ -1,17 +1,22 @@
 /* Camera, pose checks and measurement notes stay in the browser. */
 const Fitting = (() => {
-  const vision = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.22-rc.20250304";
-  const model = "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task";
+  const remoteVision = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.22-rc.20250304";
+  const remoteModel = "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task";
   const measures = { height: ["Height", 90, 250], bust: ["Bust", 45, 220], waist: ["Waist", 40, 240], hip: ["Hip", 45, 240] };
   let poseTask;
   let visionRuntime;
 
   async function createDetector(mode) {
-    visionRuntime ??= import(vision + "/vision_bundle.mjs").then(async ({ FilesetResolver, PoseLandmarker }) => {
+    visionRuntime ??= (async () => {
+      const local = await fetch("/vision/pose_landmarker_lite.task",{method:"HEAD"}).then(r => r.ok &&
+        r.headers.get("Content-Type") === "application/octet-stream").catch(() => false);
+      const vision = local ? location.origin + "/vision" : remoteVision;
+      const model = local ? vision+"/pose_landmarker_lite.task" : remoteModel;
+      const { FilesetResolver, PoseLandmarker } = await import(vision + "/vision_bundle.mjs");
       const files = await FilesetResolver.forVisionTasks(vision + "/wasm");
-      return { files, PoseLandmarker };
-    }).catch((error) => { visionRuntime = null; throw error; });
-    const { files, PoseLandmarker } = await visionRuntime;
+      return { files, PoseLandmarker, model };
+    })().catch((error) => { visionRuntime = null; throw error; });
+    const { files, PoseLandmarker, model } = await visionRuntime;
     return PoseLandmarker.createFromOptions(files, {
       baseOptions: { modelAssetPath: model, delegate: "CPU" },
       runningMode: mode, numPoses: 2, outputSegmentationMasks: mode === "IMAGE"
@@ -68,7 +73,7 @@ const Fitting = (() => {
     return canvas.toDataURL("image/jpeg", 0.88);
   }
 
-  function openFitting(listing, back, customized) {
+  function openFitting(listing, back, customized, viewProduct) {
     const { $, esc, modal, body, open, draftAgent } = Jury;
     const saree = listing.garment === "saree";
     const hasSample = listing.id === "l_ilkal";
@@ -93,7 +98,7 @@ const Fitting = (() => {
     };
     open(`<section class="fitting stack">
       <div><p class="eyebrow">${esc(listing.title)}</p><h2>Virtual fitting room</h2>
-      <p>${saree ? "Set the camera level at waist height. Stand upright with your head and feet visible and your arms slightly away from your body." :
+      <p>${saree ? "Show your shoulders for a half-body drape. Tilt down to follow your hips and legs. For a rendered photo, use a full-length shot." :
         "This is unstitched yardage. Choose a finished garment for a visual try-on."}</p>
       ${customized ? '<p class="media-note">The preview uses the base listing, not your custom changes.</p>' : ""}</div>
       ${saree ? `<div class="fitting-inputs actions">
@@ -104,10 +109,17 @@ const Fitting = (() => {
       <p id="fitting-status" role="status">No photo selected.</p>
       <div id="fitting-camera-panel" hidden>
         <div class="fitting-live-stage"><video id="fitting-camera" muted autoplay playsinline></video><canvas id="fitting-drape" aria-hidden="true"></canvas></div>
+        <label>Mirror fit<select id="mirror-fit"><option value="auto">Auto tracking</option><option value="upper">Manual · upper body</option><option value="lower">Manual · lower body</option></select></label>
+        <div class="form-grid" id="mirror-adjust">
+          <label>Size<input type="range" id="mirror-size" min="45" max="175" value="100"></label>
+          <label>Up / down<input type="range" id="mirror-y" min="-60" max="60" value="0"></label>
+          <label>Left / right<input type="range" id="mirror-x" min="-50" max="50" value="0"></label>
+        </div>
         <p class="media-note">Live drape illustration · pattern and fit are approximate · camera stays on this device</p>
         <div class="actions"><button type="button" class="quiet" id="fitting-capture" disabled>Take photo for a rendered preview</button>
         <button type="button" class="quiet" id="fitting-camera-off">Turn camera off</button></div>
       </div>
+      <section id="mirror-picks" class="stack" aria-label="Mirror suggestions"></section>
       <div class="fitting-photos" id="fitting-photos" data-view="original" hidden>
         <div class="fitting-compare" id="fitting-compare" role="group" aria-label="Compare photos" hidden>
           <button type="button" class="quiet" id="fitting-view-original" aria-pressed="true">Original</button>
@@ -170,6 +182,35 @@ const Fitting = (() => {
     const status = find("#fitting-status");
     const video = find("#fitting-camera");
     const liveCanvas = find("#fitting-drape");
+    let draw;
+    const picks = find("#mirror-picks");
+    function suggest(current) {
+      const others = Store.published().filter(l => l.garment === "saree" && l.id !== current.id &&
+        LiveDrape.supports(l) && l.stock !== 0 && l.price > 0);
+      const choices = [];
+      function choose(reason, matches) {
+        const item = others.filter(l => !choices.some(c => c.item.id === l.id) && matches(l))
+          .sort((a,b) => Math.abs(a.price-current.price) - Math.abs(b.price-current.price))[0];
+        if (item) choices.push({item,reason});
+      }
+      if (current.id !== listing.id) choose("Original selection", l => l.id === listing.id);
+      choose("Same colour, different fabric", l => l.colours?.[0] === current.colours?.[0] && l.fabric !== current.fabric);
+      choose("Same fabric, new colour", l => l.fabric === current.fabric && l.colours?.[0] !== current.colours?.[0]);
+      choose("Lower price", l => l.price < current.price);
+      picks.innerHTML = `<div aria-live="polite"><p class="eyebrow">Mirror selection</p>
+        <strong>${esc(current.title)} · ${Jury.rupees(current.price)}</strong></div>
+        ${Jury.texture(current)}
+        ${current !== listing ? '<button type="button" class="quiet" id="pick-product">View this saree</button><p class="media-note">Switches affect the live mirror only. Open the saree to use photo try-on.</p>' : ""}
+        <h3>Try another weave</h3><div class="weave-picks">${choices.map(({item,reason},i) =>
+          `<button type="button" class="quiet" data-pick="${i}">${Jury.image(item)}<small>${reason}</small>${esc(item.title)}<br>${Jury.rupees(item.price)}</button>`).join("")}</div>`;
+      if (current !== listing) find("#pick-product").onclick = () => viewProduct(current);
+      picks.querySelectorAll("[data-pick]").forEach(button => button.onclick = () => {
+        const next = choices[Number(button.dataset.pick)].item;
+        draw = LiveDrape.mesh(liveCanvas, next);
+        suggest(next);
+      });
+    }
+    suggest(listing);
     const cameraPanel = find("#fitting-camera-panel");
     const start = find("#fitting-camera-on");
     const capture = find("#fitting-capture");
@@ -204,7 +245,7 @@ const Fitting = (() => {
         ? [response.fields.headline, response.fields.caption].filter(Boolean).join(" — ")
         : "See the saree drape in this AI try-on preview. Not product footage.";
     };
-    const adStorageKey = "loombloom.fitting-ad." + listing.id;
+    const adStorageKey = "loombloom.fitting-ad." + Store.session()?.id + "." + listing.id;
     const validAdUrl = (url) => /^\/api\/fitting\/ad\/[0-9a-f-]{36}$/.test(url || "");
     let lastAd;
     try { lastAd = localStorage.getItem(adStorageKey); } catch {}
@@ -349,11 +390,11 @@ const Fitting = (() => {
       } finally { URL.revokeObjectURL(url); }
     };
     start.onclick = async () => {
-      if (!LiveDrape.supports(listing.id)) {
+      if (!LiveDrape.supports(listing)) {
         status.textContent = "This listing has no live drape asset yet. You can still use photo try-on.";
         return;
       }
-      if (!navigator.mediaDevices?.getUserMedia || !window.WebAssembly) {
+      if (!navigator.mediaDevices?.getUserMedia) {
         status.textContent = "Live mirror needs a camera-enabled browser on HTTPS or localhost. You can upload a photo instead.";
         return;
       }
@@ -362,21 +403,23 @@ const Fitting = (() => {
       status.textContent = "Requesting camera permission…";
       try {
         const camera = await navigator.mediaDevices.getUserMedia({
-          video: { facingMode: "user", width: { ideal: 1080 }, height: { ideal: 1440 } }, audio: false
+          video: { facingMode: "user", width: { ideal: 720 }, height: { ideal: 960 } }, audio: false
         });
         if (!active || !modal.open || version !== cameraVersion) return camera.getTracks().forEach((track) => track.stop());
         stream = camera;
         video.srcObject = camera;
         cameraPanel.hidden = false;
         status.textContent = "Loading live body tracking…";
-        const task = await createDetector("VIDEO").catch(() => null);
-        if (!active || version !== cameraVersion) { task?.close(); return; }
-        if (!task) {
-          status.textContent = "Live tracking couldn’t load. You can still take a photo for a rendered preview.";
-          return;
-        }
-        liveTask = task;
-        const draw = LiveDrape.mesh(liveCanvas, listing);
+        await video.play();
+        if (!active || version !== cameraVersion) return;
+        cameraPanel.scrollIntoView({block:"start"});
+        const fit = find("#mirror-fit"), size = find("#mirror-size"), y = find("#mirror-y"), x = find("#mirror-x");
+        let task, failed = false;
+        createDetector("VIDEO").then(detector => {
+          if (!active || version !== cameraVersion) return detector.close();
+          liveTask = task = detector;
+        }).catch(() => { failed = true; });
+        draw ??= LiveDrape.mesh(liveCanvas, listing);
         let lastFrame = -1;
         let lastAt = -100;
         function track(now) {
@@ -384,16 +427,19 @@ const Fitting = (() => {
           if (video.readyState >= 2 && video.currentTime !== lastFrame && now - lastAt >= 45) {
             lastAt = now;
             lastFrame = video.currentTime;
-            let locked;
-            try {
-              const poses = task.detectForVideo(video, now).landmarks;
-              locked = draw(poses.length === 1 ? poses[0] : null);
-            } catch {
-              draw(null);
-              status.textContent = "Live tracking stopped. You can still take a photo.";
-              return;
+            let points;
+            if (task && fit.value === "auto") {
+              try {
+                const poses = task.detectForVideo(video, now).landmarks;
+                if (poses.length === 1) points = poses[0];
+              } catch { failed = true; task = null; }
             }
-            const next = locked ? "Live mirror is tracking your movement." : "Keep the camera level at waist height. Stand upright with your head and feet in view.";
+            const locked = draw(points,fit.value,size.value/100,y.value/100,-x.value/100);
+            find("#mirror-adjust").hidden = locked;
+            const next = locked ? "Live mirror is tracking your movement." :
+              fit.value !== "auto" ? "Manual fit · adjust size and position." :
+              (failed ? "Tracking unavailable. " : task ? "No clear pose. " : "Loading tracking. ") +
+              "Adjust the guide or choose a manual fit.";
             if (status.textContent !== next) status.textContent = next;
           }
           liveFrame = requestAnimationFrame(track);
@@ -401,11 +447,11 @@ const Fitting = (() => {
         liveFrame = requestAnimationFrame(track);
       } catch {
         if (!active || version !== cameraVersion) return;
-        start.disabled = false;
+        cameraOff();
         status.textContent = "Camera unavailable. You can upload a full-length photo instead.";
       }
     };
-    video.onloadeddata = () => {
+    video.onresize = video.onloadeddata = () => {
       capture.disabled = !stream;
       liveCanvas.width = video.videoWidth;
       liveCanvas.height = video.videoHeight;

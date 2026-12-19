@@ -1,7 +1,9 @@
+import { accounts } from "./auth.mjs";
 import { expect, test } from "@playwright/test";
 
 test("fitting room shows an honest offline sample and sends a photo only after consent", async ({ page, isMobile }) => {
-  await page.goto("/#/customer");
+  await page.goto("/");
+  await accounts(page)("customer");
   await page.getByRole("button", { name: "Ilkal: where two warps meet" }).click();
   const detail = page.getByRole("dialog");
   await detail.getByRole("button", { name: "Buy this saree" }).click();

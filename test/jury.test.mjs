@@ -89,30 +89,59 @@ test("each Lyzr task uses its own agent and validates structured replies", async
   assert.equal((await agentDraft({ task: "sourcing", text: "Synthetic brief", language: "en" })).mode, "demo");
 });
 
-test("SQLite API rejects locked customization, early payment, and publication without video", { timeout: 10000 }, async (context) => {
-  const server = spawn(process.execPath, ["server.mjs"], {
-    env: { ...process.env, PORT: "0", LOOM_DATABASE: ":memory:" },
-    stdio: ["ignore", "pipe", "inherit"]
+test("private orders enforce ownership, locked options, checkout transitions and sign-out", {timeout:30000}, async context => {
+  const server=spawn(process.execPath,["server.mjs"],{
+    env:{...process.env,PORT:"0",LOOM_DATABASE:":memory:"},stdio:["ignore","pipe","inherit"]
   });
-  context.after(() => server.kill());
-  const [line] = await once(server.stdout, "data");
-  const origin = String(line).match(/http:\/\/localhost:\d+/)?.[0];
-  assert.ok(origin);
-  const catalogue = [{ ...base, id: "l_locked" }, { ...base, id: "l_open", options: { border: ["gold"] } }];
-  const snapshot = { v: 1, listings: catalogue, messages: [], stories: [], weavers: {}, buyers: {} };
-  const put = (revision, data) => fetch(origin + "/api/marketplace", {
-    method: "PUT", headers: { Origin: origin, "Content-Type": "application/json" },
-    body: JSON.stringify({ revision, data })
+  context.after(()=>server.kill());
+  const [line]=await once(server.stdout,"data");
+  const origin=String(line).match(/http:\/\/localhost:\d+/)[0];
+  const request=(path,cookie="",data,method="POST")=>fetch(origin+"/api/"+path,{
+    method:data?method:"GET",headers:{Origin:origin,Cookie:cookie,"Content-Type":"application/json"},
+    body:data?JSON.stringify(data):undefined
   });
-  assert.equal((await put(0, snapshot)).status, 200);
-  const request = {
-    id: "req_test", listingId: "l_locked", weaverId: "w_demo", buyerId: "customer",
-    type: "custom", status: "requested", thread: [], spec: { version: 1, zones: { border: "gold" } }
+  const register=async (username,role)=>{
+    const r=await request("auth/register","",{username,password:"private-test-password",name:username,role});
+    assert.equal(r.status,200);
+    return r.headers.get("set-cookie").split(";")[0];
   };
-  assert.equal((await put(1, { ...snapshot, messages: [request] })).status, 422);
-  const incoming = { ...snapshot, messages: [{ ...request, listingId: "l_open" }] };
-  assert.equal((await put(1, incoming)).status, 200);
-  assert.equal((await put(2, { ...incoming, messages: [{ ...incoming.messages[0], status: "paid" }] })).status, 422);
-  assert.equal((await put(2, { ...incoming, listings: [...catalogue, { ...base, id: "l_no_video", approvedAt: 1 }] })).status, 422);
-  assert.equal((await put(1, incoming)).status, 409);
+  const snapshot=async cookie=>(await request("marketplace",cookie)).json();
+  const put=async (cookie,state)=> (await request("marketplace",cookie,{...state,accountId:state.user.id},"PUT")).status;
+  const customer=await register("first","customer");
+  const other=await register("second","customer");
+  const weaver=await register("weaver","weaver");
+  const seller=await snapshot(weaver);
+  seller.data.listings.unshift({...base,id:"l_private",title:"New weave",weaverId:seller.user.id,
+    approvedAt:1,image:{kind:"svg"},styles:[],options:{}});
+  assert.equal(await put(weaver,seller),422);
+  seller.data.listings[0].video="sample-product.webm";
+  assert.equal(await put(weaver,seller),200);
+  const state=await snapshot(customer);
+  const order={id:"req_order1",listingId:"l_private",weaverId:seller.user.id,buyerId:"customer",
+    type:"custom",status:"requested",thread:[],spec:{version:1,zones:{border:"gold"}}};
+  state.data.messages.push(order);
+  assert.equal(await put(customer,state),422);
+  Object.assign(order,{type:"standard",status:"accepted",spec:null,quote:{version:1,amount:2350}});
+  assert.equal(await put(customer,state),200);
+  assert.equal(await put(customer,state),409);
+  for(const cookie of ["",other]) assert.deepEqual((await snapshot(cookie)).data.messages,[]);
+  const stranger=await snapshot(other);
+  stranger.data.messages.push(order);
+  assert.equal(await put(other,stranger),403);
+  const inbox=await snapshot(weaver);
+  assert.equal(inbox.data.messages.length,1);
+  inbox.data.messages[0].status="paid";
+  assert.equal(await put(weaver,inbox),403);
+  const checkout=await snapshot(customer);
+  checkout.data.messages[0].status="dispatched";
+  assert.equal(await put(customer,checkout),403);
+  checkout.data.messages[0].status="paid";
+  assert.equal(await put(customer,checkout),200);
+  const dispatch=await snapshot(weaver);
+  dispatch.data.messages[0].status="dispatched";
+  assert.equal(await put(weaver,dispatch),200);
+  assert.equal((await snapshot(customer)).data.messages[0].status,"dispatched");
+  await request("auth/logout",customer,{});
+  assert.equal(await put(customer,checkout),401);
+  assert.deepEqual((await snapshot(customer)).data.messages,[]);
 });

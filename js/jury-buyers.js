@@ -1,6 +1,6 @@
 (() => {
   const { $, main, body, esc, label, rupees, title, notice, image, media, region, number, formValues, open, post, draftAgent } = Jury;
-  const statuses = { requested: "Awaiting weaver", clarifying: "Clarification requested", quoted: "Quote ready", declined: "Declined", accepted: "Accepted · awaiting demo payment", paid: "Demo paid", dispatched: "Demo dispatched", completed: "Completed" };
+  const statuses = { requested: "Awaiting weaver", clarifying: "Clarification requested", quoted: "Quote ready", declined: "Declined", accepted: "Awaiting checkout", paid: "Order confirmed · simulated payment", dispatched: "Dispatched · simulation", completed: "Completed" };
   const types = { custom: "Customization", standard: "Standard order", sample: "Sample request", trial: "Paid trial", wholesale: "Wholesale quote" };
   const fields = { garment: "Item", region: "Region", fabric: "Fabric", colour: "Colour", quantity: "Quantity", budget: "Max ₹ per unit", deadline: "Needed by" };
   const normalize = (text) => String(text || "").trim().toLowerCase();
@@ -13,17 +13,37 @@
   const languageNames = { en: "English", kn: "Kannada", te: "Telugu" };
   let buyerLanguage = localStorage.getItem("loombloom.buyer-language") || "en";
   let saved = [];
-  try { saved = JSON.parse(localStorage.getItem("loombloom.saved-requests") || "[]"); } catch {}
+  try { saved = JSON.parse(localStorage.getItem("loombloom.saved-requests."+(Store.session()?.id || "guest")) || "[]"); } catch {}
   let boutiqueBrief = "";
   let boutiqueFilters = {};
   let boutiqueMatches;
   let shortlist = new Set();
-  try { shortlist = new Set(JSON.parse(localStorage.getItem("loombloom.shortlist") || "[]")); } catch {}
+  try { shortlist = new Set(JSON.parse(localStorage.getItem("loombloom.shortlist."+(Store.session()?.id || "guest")) || "[]")); } catch {}
+
+  function shopControls(selected) {
+    const listings = Store.published();
+    const choices = {
+      fabric: listings.map(l => l.fabric),
+      colour: listings.flatMap(l => l.colours || []),
+      budget: listings.map(l => l.price).filter(n => Number.isFinite(n) && n > 0)
+    };
+    const display = (key, value) => key === "budget" ? rupees(value) :
+      label(key === "fabric" ? LEX.fabric[value]?.en || value : value);
+    return controls(selected, ["garment"]) + Object.entries(choices).map(([key, values]) => {
+      const options = [...new Set(values.filter(Boolean))].sort((a,b) => key === "budget" ?
+        a - b : display(key,a).localeCompare(display(key,b)));
+      if (!options.some(value => String(value) === String(customerFilters[key]))) delete customerFilters[key];
+      return `<label>${fields[key]}<select aria-label="${fields[key]}" name="${key}">
+        <option value="">${key === "budget" ? "Any price" : "Any " + key}</option>
+        ${options.map(value => `<option value="${esc(value)}" ${String(selected[key]) === String(value) ? "selected" : ""}>${esc(display(key,value))}</option>`).join("")}
+      </select></label>`;
+    }).join("");
+  }
 
   function controls(filters, keys) {
     return keys.map((key) => {
       const value = filters[key] ?? "";
-      if (key === "garment") return `<label>${fields[key]}<select name="${key}"><option value="">Any item</option>
+      if (key === "garment") return `<label>${fields[key]}<select aria-label="${fields[key]}" name="${key}"><option value="">Any item</option>
         ${Store.catalogueTypes.map((kind) => `<option value="${kind}" ${value === kind ? "selected" : ""}>${label(kind)}</option>`).join("")}</select></label>`;
       return `<label>${fields[key]}<input name="${key}" value="${esc(value)}" ${key === "deadline"
         ? 'type="date"' : ["quantity", "budget"].includes(key) ? 'type="number" min="1" max="10000000"' : 'maxlength="100"'}></label>`;
@@ -146,8 +166,41 @@
       return showProduct(listing);
     }
     if (tab === "foryou") return forYou();
-    Jury.onLeave(() => stopCollectionPaging());
+    Jury.onLeave(() => {
+      stopCollectionPaging();
+      window.removeEventListener("focus",refreshStories);
+      clearInterval(storyTimer);
+    });
     featuredStories();
+    const sampleStory = Store.stories(Store.listing("l_ilkal")?.weaverId).find(item => item.listingId === "l_ilkal");
+    main.insertAdjacentHTML("beforeend", `<section class="artisan-feed"><h2>From the loom</h2>
+      <div class="product-grid"><article><h3>${esc(Store.listing("l_ilkal")?.brand)}</h3>
+      <video controls playsinline preload="none" poster="collection-l_ilkal.jpg" src="textile-l_ilkal.webm"></video>
+      <p>Ilkal · illustrated sample story</p>
+      ${sampleStory ? `<details><summary>${esc(sampleStory.title)}</summary>
+        ${Store.storyChapters.map(key => `<p>${esc(sampleStory[key])}</p>`).join("")}</details>` : ""}
+      </article></div></section>`);
+    const feed = $(".artisan-feed .product-grid");
+    let lastFeed = "", loadingStories = false;
+    async function refreshStories() {
+      if (loadingStories || document.hidden || !feed.isConnected) return;
+      loadingStories = true;
+      try {
+        const response = await fetch("/api/stories");
+        if (!response.ok) return;
+        const {items} = await response.json();
+        const key = JSON.stringify(items);
+        if (lastFeed === key || !feed.isConnected) return;
+        lastFeed = key;
+        feed.querySelectorAll("[data-clip]").forEach(node => node.remove());
+        feed.insertAdjacentHTML("afterbegin",items.map(item => `<article data-clip><h3>${esc(item.brand)}</h3>
+          <video aria-label="${esc(item.brand)} video story" controls playsinline preload="metadata" src="/api/stories/${esc(item.clip)}"></video></article>`).join(""));
+      } catch { /* Preserve the last loaded stories while offline. */ }
+      finally { loadingStories = false; }
+    }
+    const storyTimer = setInterval(refreshStories, 30000);
+    window.addEventListener("focus",refreshStories);
+    refreshStories();
     main.insertAdjacentHTML("beforeend", `<form id="query-form" class="panel stack">
       <label>Search the collection<input name="query" value="${esc(query)}" maxlength="160" placeholder="Try cotton sarees from Karnataka"></label>
       <div class="actions"><button>Search</button><button type="button" class="quiet" id="save-search">Save request</button></div>
@@ -156,7 +209,21 @@
         `<option value="${code}" ${code === buyerLanguage ? "selected" : ""}>${name}</option>`).join("")}</select></label></div>
       <p id="photo-match" role="status">${photoColours.length ? "Matching photo colours: " + esc(photoColours.join(", ")) : ""}</p>
     </form>`);
+    const sort = document.createElement("select");
+    sort.id = "collection-sort";
+    sort.add(new Option("Material texture", "texture"));
+    sort.add(new Option("Cost · low to high", "cost"));
+    sort.selectedIndex = -1;
+    const sortLabel = document.createElement("label");
+    sortLabel.append("Sort by", sort);
+    $("#query-form .form-grid").append(sortLabel);
+    sort.onchange = () => customerResults(true);
     const queryForm = $("#query-form");
+    queryForm.elements.query.oninput = event => {
+      query = event.target.value.trim();
+      queryFilters = query ? localBrief(query) : {};
+      customerResults();
+    };
     queryForm.onsubmit = (event) => {
       event.preventDefault();
       query = queryForm.elements.query.value.trim();
@@ -167,7 +234,7 @@
       const text = queryForm.elements.query.value.trim();
       if (!text || Store.hasContact(text)) return notice("Enter a product search without contact details.");
       saved = [...new Set([text, ...saved])].slice(0, 20);
-      localStorage.setItem("loombloom.saved-requests", JSON.stringify(saved));
+      localStorage.setItem("loombloom.saved-requests."+(Store.session()?.id || "guest"), JSON.stringify(saved));
       notice("Saved to For You.");
     };
     $("#buyer-language").onchange = (event) => {
@@ -201,7 +268,7 @@
     };
     const openFilters = !matchMedia("(max-width: 560px)").matches;
     main.insertAdjacentHTML("beforeend", `<details class="shop-filters" ${openFilters ? "open" : ""}><summary id="filter-summary">Filter the collection</summary><form id="shop-filters" class="panel filter-panel">
-      <div class="form-grid filters">${controls(customerFilters, ["garment", "region", "fabric", "colour", "budget"])}</div>
+      <div class="form-grid filters">${shopControls(customerFilters)}</div>
       <div class="actions"><button>Find weaves</button><button id="style" class="quiet" type="button">Help me choose</button><button id="clear-shop" class="quiet" type="button">Clear filters</button></div>
     </form></details><div id="shop-results"></div>`);
     $("#shop-filters").onsubmit = (event) => {
@@ -215,6 +282,7 @@
       customerFilters = {}; query = ""; queryFilters = {}; photoColours = [];
       for (const field of $("#shop-filters").querySelectorAll("input, select")) field.value = "";
       queryForm.elements.query.value = "";
+      sort.selectedIndex = -1;
       $("#buyer-photo").value = "";
       $("#photo-match").textContent = "";
       customerResults(true);
@@ -224,10 +292,16 @@
 
   function customerResults(reveal = false) {
     stopCollectionPaging();
-    const results = Store.published().map((l) => {
+    const material = query && queryFilters.fabric;
+    const mode = $("#collection-sort")?.value;
+    // Mixed cotton is a broad proxy, never a fibre identification.
+    const score = l => textureScores[l.id]?.[l.fabric === "silkcotton" ? "mixed" : l.fabric] ?? -1;
+    const results = Store.published().filter(l =>
+      (!material || material === l.fabric) && (!customerFilters.fabric || !customerDifferences(l,{fabric:customerFilters.fabric}).length)
+    ).map((l) => {
       const differences = customerDifferences(l, customerFilters);
       if (query) {
-        const direct = [l.title, l.brand, region(l), LEX.fabric[l.fabric]?.en]
+        const direct = [l.title, l.brand, l.weaverId === "w_sharadha" ? "Sharada Handlooms" : "", region(l), LEX.fabric[l.fabric]?.en]
           .some((value) => normalize(value).includes(normalize(query)));
         const semantic = direct ? { region: queryFilters.region, budget: queryFilters.budget } : queryFilters;
         const mismatch = customerDifferences(l, semantic);
@@ -235,7 +309,11 @@
         differences.push(...mismatch);
       }
       return { l, differences: [...new Set(differences)], photoFit: photoColours.filter((colour) => l.colours?.includes(colour)).length };
-    }).sort((a, b) => b.photoFit - a.photoFit);
+    }).sort((a, b) => {
+      if (mode === "cost") return (a.l.price ?? Infinity) - (b.l.price ?? Infinity);
+      if (mode === "texture") return label(a.l.fabric).localeCompare(label(b.l.fabric)) || score(b.l) - score(a.l);
+      return b.photoFit - a.photoFit;
+    });
     const exact = results.filter((item) => !item.differences.length);
     const alternatives = results.filter((item) => item.differences.length).sort((a, b) => a.differences.length - b.differences.length);
     const root = $("#shop-results");
@@ -319,7 +397,7 @@
     };
     for (const node of main.querySelectorAll("[data-remove]")) node.onclick = () => {
       saved.splice(Number(node.dataset.remove), 1);
-      localStorage.setItem("loombloom.saved-requests", JSON.stringify(saved));
+      localStorage.setItem("loombloom.saved-requests."+(Store.session()?.id || "guest"), JSON.stringify(saved));
       customer("foryou");
     };
   }
@@ -355,10 +433,11 @@
 
   function story(l, textile) {
     const entry = Store.stories(l.weaverId).find((item) => item.listingId === l.id);
-    const video = JuryRules.isUploadedVideo(l.storyVideo) ? l.storyVideo : "";
+    const video = JuryRules.isUploadedVideo(l.storyVideo) ? l.storyVideo :
+      l.id === "l_ilkal" ? "textile-l_ilkal.webm" : "";
     if (!l.story && !entry && !video && !textile) return "";
     return `<details class="story"><summary class="story-trigger">${video ? "Watch the weaver’s story" : "Read the weaver’s story"}</summary>
-      ${l.story ? `<p>${esc(l.story)}</p>` : entry ? `<h3>${esc(entry.title)}</h3>${entry.demo ? "<p class='media-note'>Sample artisan story</p>" : ""}
+      ${l.story ? `<p class="eyebrow">${esc(l.brand)}${l.illustratedStory ? " · Illustrated design story" : ""}</p><p>${esc(l.story)}</p>` : entry ? `<h3>${esc(entry.title)}</h3>${entry.demo ? "<p class='media-note'>Sample artisan story</p>" : ""}
         ${Store.storyChapters.map((key) => `<p>${esc(entry[key])}</p>`).join("")}` : ""}
       ${video ? `<video controls playsinline preload="none" aria-label="Weaver’s story video" src="${esc(video)}"></video>` : ""}
       ${textile ? '<div class="actions"><button type="button" class="quiet" id="read-textile-story">Read the textile story</button></div>' : ""}
@@ -375,11 +454,18 @@
       <strong class="detail-price">${esc(rupees(l.price))}</strong>
       <p>Stock ${esc(l.stock ?? "unknown")} · ${l.leadDays ? esc(l.leadDays) + " days lead time" : "Lead time unknown"}</p>${story(l, textile)}
       ${translations.length ? `<details><summary>Listing translations</summary>${translations.map(([key, value]) => `<p><strong>${esc(key)}</strong> ${esc(value)}</p>`).join("")}</details>` : ""}
-      <div class="actions">${l.price > 0 && l.stock !== 0 ? '<button id="standard">Order one · demo</button>' : ""}
+      <div class="actions">${l.price > 0 && l.stock !== 0 ? '<button id="standard">Order one</button>' : ""}
         <button id="customer-sample" class="quiet">Request sample</button>
         ${l.price > 0 && l.stock !== 0 ? '<button id="customer-trial" class="quiet">Request paid trial</button>' : ""}
         ${Object.keys(Store.options(l)).length ? '<button id="customize" class="quiet">Customize</button>' : ""}
         <button id="mirror" class="quiet">Virtual fitting room</button><a href="${esc(shared.href)}">Shared listing link</a></div></div></div>`);
+    if (Store.session()?.role!=="customer") {
+      for (const id of ["standard","customer-sample","customer-trial","customize"]) $("#"+id)?.remove();
+      if (!Store.session()) {
+        $("#mirror").insertAdjacentHTML("beforebegin",'<button id="order-login">Sign in to order</button>');
+        $("#order-login").onclick=()=>{ Jury.modal.close(); Jury.accountPanel("customer",false,l.id); };
+      }
+    }
     if (textile) $("#read-textile-story").onclick = () => openTextileStory(textile, true);
     if ($("#standard")) $("#standard").onclick = () => {
       Store.refresh();
@@ -387,7 +473,7 @@
       if (request) openRequest(request.id, "customer"); else notice("This item is unavailable for standard checkout.");
     };
     if ($("#customize")) $("#customize").onclick = () => showCustom(l);
-    $("#customer-sample").onclick = () => quantityRequest(l, "sample");
+    if ($("#customer-sample")) $("#customer-sample").onclick = () => quantityRequest(l, "sample");
     if ($("#customer-trial")) $("#customer-trial").onclick = () => quantityRequest(l, "trial");
     $("#mirror").onclick = () => mirror(l);
   }
@@ -399,7 +485,7 @@
       <form id="quantity-request" class="stack"><label>Quantity<input name="quantity" type="number" min="1" max="${limit}" value="1" required></label>
       <label>Note for the weaver<textarea name="note" maxlength="600" rows="2"></textarea></label>
       ${trial ? '<p id="trial-total"></p><p>Demo trial. No money will be collected.</p>' : ""}
-      <button>${trial ? "Submit demo paid trial" : "Send sample request"}</button></form>`);
+      <button>${trial ? "Review trial order" : "Send sample request"}</button></form>`);
     const form = $("#quantity-request");
     const total = () => { if (trial) $("#trial-total").textContent = "Demo total " + rupees(l.price * Number(form.elements.quantity.value)); };
     form.oninput = total;
@@ -502,7 +588,7 @@
   }
 
   function mirror(l, spec) {
-    Fitting.open(l, () => spec ? showCustom(l, spec) : showProduct(l), Boolean(spec));
+    Fitting.open(l, () => spec ? showCustom(l, spec) : showProduct(l), Boolean(spec), showProduct);
   }
 
   function localBrief(value) {
@@ -522,7 +608,8 @@
     const explicitBudget = text.match(/(?:under|below|up to|max(?:imum)?)\s*₹?\s*([\d,]+)/i)?.[1];
     return {
       garment: /dress materials?/i.test(text) ? "fabric" : parsed.garment, region: match || explicitRegion || "",
-      fabric: namedFabric?.[0] || parsed.fabric, colour: parsed.colours[0], styles: parsed.styles,
+      fabric: /\b(?:silk[- ]?cotton|cotton[- ]?silk)\b/i.test(text) ? "silkcotton" :
+        namedFabric?.[0] || parsed.fabric, colour: parsed.colours[0], styles: parsed.styles,
       quantity: explicitQuantity ? Number(explicitQuantity) : parsed.quantity,
       budget: explicitBudget ? Number(explicitBudget.replaceAll(",", "")) : parsed.budget, deadline
     };
@@ -629,7 +716,7 @@
       <h3>Completed demo order reviews</h3>${reviews.length ? `<ul>${reviews.map(({ review }) => `<li>${esc(review.rating)} / 5 · ${esc(review.text)}</li>`).join("")}</ul>` : '<p class="muted">No completed demo order reviews yet.</p>'}`);
     $("#shortlist").onclick = () => {
       if (shortlist.has(l.id)) shortlist.delete(l.id); else shortlist.add(l.id);
-      try { localStorage.setItem("loombloom.shortlist", JSON.stringify([...shortlist])); }
+      try { localStorage.setItem("loombloom.shortlist."+(Store.session()?.id || "guest"), JSON.stringify([...shortlist])); }
       catch { notice("Shortlist is available until this page closes."); }
       $("#shortlist").textContent = shortlist.has(l.id) ? "Remove from shortlist" : "Shortlist portfolio";
     };
@@ -667,9 +754,14 @@
     const pending = ["requested", "clarifying", "quoted"].includes(r.status);
     const summary = Object.entries(r.requirements || {}).filter(([, value]) => value);
     const buyer = role !== "weaver";
+    const sampleSeller = Store.weaver(r.weaverId)?.seeded;
     const action = (id, text) => `<button class="quiet" data-update="${id}">${text}</button>`;
     open(`<p class="eyebrow">${esc(types[r.type])}</p><h2>${esc(l?.title || "Request")}</h2>
       <p><span class="tag">${esc(statuses[r.status])}</span> <span class="muted">${esc(l?.brand)} · ${esc(r.buyerName)}</span></p>
+      <section class="panel stack" role="status"><strong>${["paid","dispatched","completed"].includes(r.status) ? "Order confirmed" : r.status==="accepted" ? "Review your order" : "Request recorded"} · LB-${esc(r.id.slice(4,14).toUpperCase())}</strong>
+      <p>${esc(new Date(r.at).toLocaleString("en-IN"))} · ${sampleSeller ? "Sample seller" : "Independent weaver"}</p>
+      <p>Walkthrough only. No money is collected and no parcel will be sent.</p></section>
+      ${r.paymentMethod ? `<p class="quote-line">Simulated payment successful · ${esc(r.paymentMethod)} · ${esc(rupees(r.quote.amount))}</p>` : ""}
       ${r.note ? `<p>${esc(r.note)}</p>` : ""}
       ${r.spec ? `<div class="detail-grid small-preview">${garment(r.spec.zones, 0, l?.garment)}
         <div><h3>Customization specification v${esc(r.spec.version)}</h3><p class="muted">Illustrative garment · ${esc(r.spec.preview)}</p>
@@ -683,14 +775,16 @@
         <label>ETA (days)<input type="number" name="days" required min="1" max="365"></label></div>
         <div class="actions"><button>Send quote</button>${action("reject", "Decline")}</div></form>` : ""}
       <div class="actions">
+        ${buyer && sampleSeller && r.status==="requested" ? action("sampleQuote","Simulate seller quote") : ""}
+        ${buyer && sampleSeller && r.status==="paid" ? action("sampleDispatch","Simulate seller dispatch") : ""}
         ${buyer && r.status === "quoted" ? action("accept", "Accept quote") : ""}
-        ${buyer && r.status === "accepted" ? action("pay", "Pay in demo checkout") : ""}
+        ${buyer && r.status === "accepted" ? action("pay", "Continue to payment") : ""}
         ${!buyer && r.status === "paid" ? action("dispatch", "Mark demo dispatch") : ""}
-        ${buyer && r.status === "dispatched" ? action("receive", "Confirm demo receipt") : ""}
+        ${buyer && r.status === "dispatched" ? action("receive", "Confirm receipt") : ""}
       </div>
       ${buyer && r.status === "completed" && !r.review ? `<form id="review-form" class="stack"><h3>Review your completed order</h3>
         <label>Stars<input type="number" name="rating" min="1" max="5" required></label><label>Review<textarea name="text" maxlength="600" rows="2"></textarea></label><button>Save review</button></form>` : ""}
-      <section class="thread"><h3>Request conversation</h3><p class="muted">Local demo conversation. Keep contact details out of messages.</p>
+      <section class="thread"><h3>Request conversation</h3><p class="muted">Private order conversation. Keep contact details out of messages.</p>
         ${r.thread.length ? `<ul>${r.thread.map(({ role, text }) => `<li><strong>${esc(label(role))}</strong> ${esc(text)}</li>`).join("")}</ul>` : "<p>No messages yet.</p>"}
         <form id="chat-form" class="stack"><label>Message<textarea name="text" required maxlength="600" rows="2"></textarea></label>
           <div class="actions"><button type="submit" name="mode" value="message">Send message</button>
@@ -710,7 +804,29 @@
     };
     for (const button of body.querySelectorAll("[data-update]")) button.onclick = (event) => {
       event.preventDefault();
-      update(button.dataset.update, { version: r.quote?.version });
+      if (button.dataset.update !== "pay") return update(button.dataset.update, { version: r.quote?.version });
+      const popup = document.createElement("dialog");
+      popup.className = "payment-sheet";
+      popup.setAttribute("aria-labelledby","payment-title");
+      popup.innerHTML = `<form class="stack">
+        <p class="eyebrow">LoomBloom · Demo checkout</p>
+        <h2 id="payment-title">Pay ${esc(rupees(r.quote.amount))}</h2>
+        <div><strong>${esc(l.title)}</strong><p>${esc(l.brand)} · LB-${esc(id.slice(4,14).toUpperCase())}</p></div>
+        <label>Payment method<select name="method"><option>Demo UPI</option><option>Demo card · 4242</option></select></label>
+        <p class="media-note">Simulation only. No money will leave your account.</p>
+        <button type="submit">Simulate payment · ${esc(rupees(r.quote.amount))}</button>
+        <button type="button" class="quiet">Cancel</button>
+      </form>`;
+      body.append(popup);
+      popup.onclose = () => popup.remove();
+      popup.querySelector('[type="button"]').onclick = () => popup.close();
+      popup.querySelector("form").onsubmit = e => {
+        e.preventDefault();
+        const method = e.currentTarget.elements.method.value;
+        popup.close();
+        update("pay",{version:r.quote.version,amount:r.quote.amount,method});
+      };
+      popup.showModal();
     };
     if ($("#quote-form")) $("#quote-form").onsubmit = (event) => {
       event.preventDefault();
@@ -732,6 +848,12 @@
     };
   }
 
+  window.addEventListener("loombloom:refresh-shop", () => {
+    const form = $("#shop-filters");
+    if (!form) return;
+    form.querySelector(".filters").innerHTML = shopControls(formValues(form));
+    customerResults();
+  });
   Jury.renderers.customer = customer;
   Jury.renderers.boutique = boutique;
   Jury.renderRequests = renderRequests;

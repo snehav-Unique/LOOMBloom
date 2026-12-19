@@ -11,6 +11,7 @@ export default defineConfig({
   workers: 1,
   use: {
     baseURL,
+    launchOptions: { args: ["--mute-audio", "--disable-speech-api"] },
     channel: process.env.LOOM_E2E_CHANNEL || "chrome",
     screenshot: "only-on-failure",
     trace: "retain-on-failure"

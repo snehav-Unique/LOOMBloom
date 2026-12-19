@@ -1,35 +1,19 @@
+import { auth, currentUser, visible, mergePrivate, ownAd, canReadAd } from "./accounts.mjs";
 import { createServer } from "node:http";
+import { createServer as secureServer } from "node:https";
+import { readFileSync } from "node:fs";
+const phoneIP = !process.env.VERCEL && process.env.LOOM_PHONE_IP;
 import { randomUUID } from "node:crypto";
-import { createReadStream, mkdirSync, statSync } from "node:fs";
-import { dirname } from "node:path";
+import { createReadStream, statSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { DatabaseSync } from "node:sqlite";
+import { statement, version, read, write, readAd, saveAd } from "./database.mjs";
 import { agentDraft } from "./lyzr.mjs";
 import { fitPhoto, fittingBodyLimit, fittingMode, renderFitAd } from "./fitting.mjs";
 import { sourceMatches, validRequirements } from "./sourcing.mjs";
 import JuryRules from "./js/jury-rules.js";
 
-const databasePath = process.env.LOOM_DATABASE || fileURLToPath(new URL("./.loom-data/jury.sqlite", import.meta.url));
-mkdirSync(dirname(databasePath), { recursive: true });
-const db = new DatabaseSync(databasePath);
-db.exec(`PRAGMA journal_mode = WAL;
-  CREATE TABLE IF NOT EXISTS marketplace (
-    id INTEGER PRIMARY KEY CHECK (id = 1),
-    revision INTEGER NOT NULL,
-    data TEXT NOT NULL
-  );
-  CREATE TABLE IF NOT EXISTS fitting_ads (
-    id TEXT PRIMARY KEY, listing_id TEXT NOT NULL, created_at INTEGER NOT NULL, video BLOB NOT NULL
-  )`);
-const read = db.prepare("SELECT revision, data FROM marketplace WHERE id = 1");
-const version = db.prepare("SELECT revision FROM marketplace WHERE id = 1");
-const saveAd = db.prepare("INSERT INTO fitting_ads (id, listing_id, created_at, video) VALUES (?, ?, ?, ?)");
-const readAd = db.prepare("SELECT video FROM fitting_ads WHERE id = ?");
-const write = db.prepare(`INSERT INTO marketplace (id, revision, data) VALUES (1, 1, ?)
-  ON CONFLICT(id) DO UPDATE SET revision = revision + 1, data = excluded.data
-  WHERE marketplace.revision = ?
-  RETURNING revision`);
 const assets = new Map(Object.entries({
+  ".mjs":"text/javascript", ".task":"application/octet-stream", ".wasm":"application/wasm",
   ".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8",
   ".js": "text/javascript; charset=utf-8", ".png": "image/png", ".jpg": "image/jpeg", ".webm": "video/webm"
 }));
@@ -40,9 +24,9 @@ function json(res, status, value) {
   res.end(JSON.stringify(value));
 }
 
-function stateResponse(res, status = 200) {
-  const row = read.get();
-  json(res, status, { revision: row?.revision || 0, data: row ? JSON.parse(row.data) : null });
+async function stateResponse(res, user, status = 200) {
+  const row = await read.get();
+  json(res, status, { revision: row?.revision || 0, user, data: row ? visible(JSON.parse(row.data),user) : null });
 }
 
 function isRecord(value) {
@@ -87,7 +71,7 @@ function validDemoRequests(before, after) {
         if (request.status !== "accepted" || !isPositiveInteger(listing.price) || listing.stock === 0 ||
             quote?.amount !== listing.price || quote.version !== 1) return false;
       } else if (request.type === "trial") {
-        if (request.status !== "paid" || !isPositiveInteger(listing.price) || quote?.amount !== listing.price * quantity ||
+        if (request.status !== "accepted" || !isPositiveInteger(listing.price) || quote?.amount !== listing.price * quantity ||
             quote.version !== 1 || (Number.isInteger(listing.stock) && quantity > listing.stock)) return false;
       } else if (request.status !== "requested" || quote) return false;
       continue;
@@ -106,8 +90,8 @@ function validDemoRequests(before, after) {
   return prior.size === 0;
 }
 
-async function save(req, res) {
-  if (req.headers.origin !== `http://${req.headers.host}` ||
+async function save(req, res, user) {
+  if (req.headers.origin !== `${process.env.VERCEL || req.socket.encrypted ? "https" : "http"}://${req.headers.host}` ||
       req.headers["content-type"]?.split(";")[0] !== "application/json") {
     return json(res, 403, { error: "Same-origin JSON required" });
   }
@@ -121,15 +105,18 @@ async function save(req, res) {
   let request;
   try { request = JSON.parse(Buffer.concat(parts).toString("utf8")); }
   catch { return json(res, 400, { error: "Invalid JSON" }); }
-  const { revision, data } = request || {};
+  let { revision, data } = request || {};
   if (!Number.isSafeInteger(revision) || revision < 0 || !isRecord(data) || data.v !== 1 ||
       !isRecord(data.weavers) || !isRecord(data.buyers) ||
       !["listings", "messages", "stories"].every((key) => Array.isArray(data[key]))) {
     return json(res, 400, { error: "Invalid marketplace data" });
   }
-  if ((version.get()?.revision || 0) !== revision) return stateResponse(res, 409);
-  const prior = read.get();
+  const prior = await read.get();
+  if ((prior?.revision || 0) !== revision) return stateResponse(res, user, 409);
   const oldData = prior ? JSON.parse(prior.data) : null;
+  if (!user || request.accountId !== user.id) return json(res,403,{error:"Sign in again"});
+  data = mergePrivate(oldData,data,user);
+  if (!data) return json(res,403,{error:"This change is not permitted"});
   if (data.listings.some((listing) => listing?.storyVideo !== undefined &&
       !JuryRules.isUploadedVideo(listing.storyVideo))) {
     return json(res, 422, { error: "Invalid story video" });
@@ -148,13 +135,13 @@ async function save(req, res) {
     return json(res, 422, { error: "Invalid demo request transition or listing options" });
   }
   const { v, weavers, buyers, listings, messages, stories } = data;
-  const result = write.get(JSON.stringify({ v, weavers, buyers, listings, messages, stories }), revision);
-  if (!result) return stateResponse(res, 409);
+  const result = await write.get(JSON.stringify({ v, weavers, buyers, listings, messages, stories }), revision);
+  if (!result) return stateResponse(res, user, 409);
   json(res, 200, { revision: result.revision });
 }
 
 async function smallJson(req, limit = 12000) {
-  if (req.headers.origin !== `http://${req.headers.host}` ||
+  if (req.headers.origin !== `${process.env.VERCEL || req.socket.encrypted ? "https" : "http"}://${req.headers.host}` ||
       req.headers["content-type"]?.split(";")[0] !== "application/json") return null;
   let body = "";
   for await (const chunk of req) {
@@ -169,20 +156,82 @@ async function smallJson(req, limit = 12000) {
   }
 }
 
-const server = createServer(async (req, res) => {
+async function videoStories(req,res,user,clip) {
+  if (req.method === "GET" || req.method === "HEAD") {
+    if (!clip) {
+      const items = await statement(`SELECT clip,owner_id,name AS brand FROM loom_videos
+        JOIN loom_users ON id=owner_id ORDER BY published DESC,clip`).all();
+      const data = JSON.parse((await read.get()).data);
+      for (const item of items) item.brand = data.weavers[item.owner_id]?.brand || item.brand;
+      return json(res,200,{items, mine:user?.role==="weaver" ?
+        (await statement("SELECT clip FROM loom_videos WHERE owner_id=?").get(user.id))?.clip : null});
+    }
+    const row = await statement("SELECT mime,video FROM loom_videos WHERE clip=?").get(clip);
+    if (!row) return json(res,404,{error:"Story unavailable"});
+    const size = row.video.length;
+    const range = /^bytes=(\d+)-(\d*)$/.exec(req.headers.range || "");
+    const start = range ? Number(range[1]) : 0;
+    const end = range?.[2] ? Math.min(size-1,Number(range[2])) : size-1;
+    if (start>end) { res.writeHead(416,{"Content-Range":"bytes */"+size}); return res.end(); }
+    if (range) res.setHeader("Content-Range","bytes "+start+"-"+end+"/"+size);
+    res.writeHead(range ? 206 : 200,{"Content-Type":row.mime,"Content-Length":end-start+1,
+      "Accept-Ranges":"bytes","Cache-Control":"no-store","X-Content-Type-Options":"nosniff"});
+    return res.end(req.method==="HEAD" ? undefined : row.video.subarray(start,end+1));
+  }
+  if (clip || user?.role!=="weaver" || req.headers.origin !==
+    (process.env.VERCEL || req.socket.encrypted ? "https://" : "http://")+req.headers.host)
+    return json(res,403,{error:"Weaver sign-in required"});
+  if (req.method==="DELETE") {
+    await statement("DELETE FROM loom_videos WHERE owner_id=?").get(user.id);
+    return json(res,200,{ok:true});
+  }
+  const mime = req.headers["content-type"];
+  if (req.method!=="PUT" || !["video/mp4","video/webm","video/quicktime"].includes(mime))
+    return json(res,415,{error:"Choose MP4, WebM or MOV"});
+  const chunks = [];
+  let length = 0;
+  for await (const chunk of req) {
+    if ((length+=chunk.length)>4000000) return json(res,413,{error:"Maximum 4 MB"});
+    chunks.push(chunk);
+  }
+  const video = Buffer.concat(chunks);
+  if (length<16 || !(mime==="video/webm" ? video.readUInt32BE()===0x1a45dfa3 : video.toString("ascii",4,8)==="ftyp"))
+    return json(res,422,{error:"Invalid video"});
+  await statement(`INSERT INTO loom_videos VALUES (?,?,?,?,?) ON CONFLICT(owner_id) DO UPDATE SET
+    clip=excluded.clip,mime=excluded.mime,video=excluded.video,published=excluded.published`)
+    .get(user.id,randomUUID(),mime,video,Date.now());
+  return json(res,200,{ok:true});
+}
+
+export default async function handler(req, res) {
   try {
-    if (!/^(localhost|127\.0\.0\.1)(:\d+)?$/i.test(req.headers.host || "")) {
+    if (!process.env.VERCEL && !(phoneIP && req.socket.encrypted && req.headers.host === phoneIP+":"+req.socket.localPort) && !/^(localhost|127\.0\.0\.1)(:\d+)?$/i.test(req.headers.host || "")) {
       return json(res, 403, { error: "Local host required" });
     }
     const url = new URL(req.url, "http://localhost");
+    const action = /^\/api\/auth\/(register|login|logout)$/.exec(url.pathname)?.[1];
+    if (action && req.method==="POST") {
+      const input = await smallJson(req);
+      if (!input) return json(res,400,{error:"Invalid sign-in request"});
+      return await auth(req,res,action,input,json);
+    }
+    const user = url.pathname.startsWith("/api/") ? (await currentUser(req) || null) : null;
+    const storyPath = /^\/api\/stories(?:\/([a-f0-9-]{36}))?$/.exec(url.pathname);
+    if (storyPath) return await videoStories(req,res,user,storyPath[1]);
+    if (url.pathname.startsWith("/api/") && !user && !(req.method==="GET" && ["/api/marketplace","/api/fitting"].includes(url.pathname)))
+      return json(res,401,{error:"Sign in required"});
     if (url.pathname === "/api/marketplace") {
-      if (req.method === "GET") return stateResponse(res);
-      if (req.method === "PUT") return await save(req, res);
+      if (req.method === "GET" && url.searchParams.has("revision")) {
+        return json(res, 200, { user, revision: (await version.get())?.revision || 0 });
+      }
+      if (req.method === "GET") return await stateResponse(res,user);
+      if (req.method === "PUT") return await save(req, res,user);
       return json(res, 405, { error: "Method not allowed" });
     }
     const savedAd = /^\/api\/fitting\/ad\/([0-9a-f-]{36})$/.exec(url.pathname);
     if (savedAd && (req.method === "GET" || req.method === "HEAD")) {
-      const ad = readAd.get(savedAd[1]);
+      if (!(await canReadAd(savedAd[1],user))) return json(res,404,{error:"Not found"});
+      const ad = await readAd.get(savedAd[1]);
       if (!ad) return json(res, 404, { error: "Saved video not found" });
       res.writeHead(200, {
         "Content-Type": "video/mp4", "Content-Length": ad.video.length, "Cache-Control": "no-store",
@@ -201,7 +250,8 @@ const server = createServer(async (req, res) => {
       if (res.destroyed) return;
       if (!video) return json(res, 422, { error: "Select a rendered try-on image first." });
       const id = randomUUID();
-      saveAd.run(id, input.listingId, Date.now(), video);
+      await saveAd.get(id, input.listingId, Date.now(), video);
+      await ownAd(id,user);
       return json(res, 201, { url: "/api/fitting/ad/" + id });
     }
     if (["/api/sourcing", "/api/agent", "/api/fitting"].includes(url.pathname)) {
@@ -215,22 +265,23 @@ const server = createServer(async (req, res) => {
       if (fitting) {
         const cancellation = new AbortController();
         res.once("close", () => cancellation.abort());
-        const row = read.get();
+        const row = await read.get();
         const { status, ...result } = await fitPhoto(input, row ? JSON.parse(row.data).listings : [], cancellation.signal);
         if (!res.destroyed) json(res, status, result);
         return;
       }
       if (url.pathname === "/api/agent") return json(res, 200, await agentDraft(input));
       if (!validRequirements(input)) return json(res, 422, { error: "Invalid sourcing requirements" });
-      const row = read.get();
+      const row = await read.get();
       return json(res, 200, sourceMatches(row ? JSON.parse(row.data) : null, input));
     }
     if (req.method !== "GET" && req.method !== "HEAD") return json(res, 405, { error: "Method not allowed" });
     const path = url.pathname === "/" ? "/index.html" : url.pathname;
-    if (!/^\/(?:index\.html|(?:style|jury)\.css|[\w-]+\.(?:jpg|png|webm)|js\/[\w-]+\.js)$/.test(path)) {
+    const visionFile = /^\/vision\/(?:vision_bundle\.mjs|pose_landmarker_lite\.task|wasm\/vision_wasm_(?:nosimd_)?internal\.(?:js|wasm))$/.test(path);
+    if (!visionFile && !/^\/(?:index\.html|(?:style|jury)\.css|[\w-]+\.(?:jpg|png|webm)|js\/[\w-]+\.js)$/.test(path)) {
       return json(res, 404, { error: "Not found" });
     }
-    const file = fileURLToPath(new URL("." + path, import.meta.url));
+    const file = fileURLToPath(new URL((visionFile ? "./.loom-data" : ".") + path, import.meta.url));
     const stat = statSync(file, { throwIfNoEntry: false });
     if (!stat?.isFile()) return json(res, 404, { error: "Not found" });
     res.writeHead(200, {
@@ -246,6 +297,15 @@ const server = createServer(async (req, res) => {
     if (!res.headersSent) json(res, 500, { error: "Could not access the database" });
     else res.end();
   }
-});
+}
+if (!process.env.VERCEL) {
+const server = createServer(handler);
+if (phoneIP) {
+  const tls = secureServer({key:readFileSync(".loom-data/phone.key"),cert:readFileSync(".loom-data/phone.crt")},handler);
+  tls.listen(Number(process.env.LOOM_PHONE_PORT || 8443),phoneIP,() =>
+    console.log("Phone preview: https://"+phoneIP+":"+tls.address().port));
+}
 const port = Number(process.env.PORT || 8020);
 server.listen(port, "127.0.0.1", () => console.log(`Loom & Bloom database server on http://localhost:${server.address().port}`));
+
+}
