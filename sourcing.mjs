@@ -2,10 +2,11 @@
 const knownNumber = (value) => typeof value === "number" && Number.isFinite(value);
 
 export function validRequirements(filters) {
-  for (const key of ["quantity", "budget"]) {
+  for (const key of ["quantity", "budget", "minBudget"]) {
     const value = filters[key];
     if (value != null && (!Number.isSafeInteger(value) || value < 1 || value > 10000000)) return false;
   }
+  if (filters.minBudget && filters.budget && filters.minBudget > filters.budget) return false;
   for (const key of ["fabric", "colour", "region"]) {
     const value = filters[key];
     if (value != null && (typeof value !== "string" || value.length > 100)) return false;
@@ -31,6 +32,8 @@ export function sourceMatches(data, requirements, now = Date.now()) {
     if (fabric && terms(listing.fabric) !== terms(fabric)) differences.push("Different fabric");
     if (colour && !listing.colours?.some((item) => terms(item) === terms(colour))) differences.push("Different colour");
     if (region && !terms(place).includes(terms(region))) differences.push(place ? "Different region" : "Region unknown");
+    if (requirements.minBudget && knownNumber(listing.price) && listing.price < requirements.minBudget) differences.push("Below price range");
+    if (requirements.minBudget && !budget && !knownNumber(listing.price)) differences.push("Price unknown");
     if (budget && (!knownNumber(listing.price) || listing.price > budget)) differences.push(knownNumber(listing.price) ? "Over budget" : "Price unknown");
     if (quantity && (!knownNumber(listing.capacity) || listing.capacity < quantity)) differences.push(knownNumber(listing.capacity) ? "Insufficient batch capacity" : "Batch capacity unknown");
     if (quantity && (!knownNumber(listing.minQty) || listing.minQty > quantity)) differences.push(knownNumber(listing.minQty) ? "Below minimum order" : "Minimum order unknown");

@@ -2,7 +2,7 @@
   const { $, main, body, esc, label, rupees, title, notice, image, media, region, number, formValues, open, post, draftAgent } = Jury;
   const statuses = { requested: "Awaiting weaver", clarifying: "Clarification requested", quoted: "Quote ready", declined: "Declined", accepted: "Awaiting checkout", paid: "Order confirmed · simulated payment", dispatched: "Dispatched · simulation", completed: "Completed" };
   const types = { custom: "Customization", standard: "Standard order", sample: "Sample request", trial: "Paid trial", wholesale: "Wholesale quote" };
-  const fields = { garment: "Item", region: "Region", fabric: "Fabric", colour: "Colour", quantity: "Quantity", budget: "Max ₹ per unit", deadline: "Needed by" };
+  const fields = { garment: "Item", region: "Region", fabric: "Fabric", colour: "Colour", quantity: "Quantity", minBudget: "Min ₹ per unit", budget: "Max ₹ per unit", deadline: "Needed by" };
   const normalize = (text) => String(text || "").trim().toLowerCase();
   let customerFilters = {};
   let query = "";
@@ -40,6 +40,41 @@
     }).join("");
   }
 
+  function sourcingControls(selected) {
+    const listings = Store.published();
+    const dropdown = (key, caption, empty, options, current) =>
+      `<label>${caption}<select name="${key}" aria-label="${caption}"><option value="">${empty}</option>
+        ${options.map(([value,text]) => `<option value="${esc(value)}" ${String(current) === String(value) ? "selected" : ""}>${esc(text)}</option>`).join("")}
+      </select></label>`;
+    const choices = (key, values) => {
+      const options = [...new Set(values.filter(Boolean))].map(value =>
+        [value,label(key === "fabric" ? LEX.fabric[value]?.en || value : value)])
+        .sort((a,b) => a[1].localeCompare(b[1]));
+      const match = options.find(pair => pair.some(v => normalize(v) === normalize(selected[key] || "")));
+      return dropdown(key,fields[key],"Any " + key,options,match?.[0]);
+    };
+    const prices = listings.map(l => l.price).filter(n => Number.isFinite(n) && n > 0);
+    const ranges = [];
+    let low = 1;
+    for (const high of [1000,2000,3000,5000,7500,10000,15000,25000,50000,10000000]) {
+      if (prices.some(n => n >= low && n <= high)) {
+        ranges.push([low + ":" + high, low === 1 ? "Up to " + rupees(high) :
+          high === 10000000 ? rupees(low) + "+" : rupees(low) + " – " + rupees(high)]);
+      }
+      low = high + 1;
+    }
+    // Preserve an exact maximum extracted from a brief instead of rounding it up.
+    const range = selected.budget ? (selected.minBudget || 1) + ":" + selected.budget : "";
+    if (range && !ranges.some(([v]) => v === range)) ranges.push([range,"Up to " + rupees(selected.budget)]);
+    const quantities = [...new Set([1,2,3,4,5,10,15,20,25,30,50,75,100,150,200,500,1000,Number(selected.quantity)])]
+      .filter(n => Number.isSafeInteger(n) && n > 0 && n <= 10000000).sort((a,b) => a-b);
+    return choices("fabric",listings.map(l => l.fabric)) +
+      choices("colour",listings.flatMap(l => l.colours || [])) +
+      dropdown("quantity","Quantity","Any quantity",[...quantities.map(n => [n,n]),["other","Other quantity"]],selected.quantity) +
+      '<label hidden>Exact quantity<input disabled required type="number" min="1" max="10000000" name="exactQuantity"></label>' +
+      controls(selected,["deadline"]) + dropdown("budget","Cost per unit (₹)","Any price",ranges,range);
+  }
+
   function controls(filters, keys) {
     return keys.map((key) => {
       const value = filters[key] ?? "";
@@ -52,6 +87,13 @@
 
   function readFilters(form) {
     const filters = formValues(form);
+    if (filters.quantity === "other") filters.quantity = filters.exactQuantity;
+    delete filters.exactQuantity;
+    if (filters.budget?.includes(":")) {
+      const [low,high] = filters.budget.split(":");
+      if (low !== "1") filters.minBudget = Number(low);
+      filters.budget = high;
+    }
     for (const key of ["budget", "quantity"]) if (Object.hasOwn(filters, key)) filters[key] = number(filters[key]);
     for (const key of ["region", "colour", "fabric"]) if (Object.hasOwn(filters, key)) filters[key] = filters[key].trim();
     return filters;
@@ -660,9 +702,15 @@
         <label class="check"><input type="checkbox" name="agent"> Allow Lyzr to process this sourcing brief</label>
         <p id="brief-status" role="status"></p></form>
       <form id="sourcing-form" class="stack"><h2>Confirm requirements</h2>
-        <div class="form-grid filters" id="requirements">${controls(boutiqueFilters, Object.keys(fields))}</div>
+        <div class="form-grid filters" id="requirements">${sourcingControls(boutiqueFilters)}</div>
         <button>Find eligible weavers</button>
       </form></section><div id="sourcing-results" aria-live="polite"></div>`);
+    $("#requirements").onchange = ({target}) => {
+      if (target.name !== "quantity") return;
+      const exact = $("#sourcing-form").elements.exactQuantity;
+      exact.disabled = exact.parentElement.hidden = target.value !== "other";
+      if (!exact.disabled) exact.focus();
+    };
     $("#brief-example").onclick = () => {
       $("#brief").elements.brief.value = "10 blue cotton sarees under ₹2,500 each, in three weeks.";
       $("#brief").requestSubmit();
@@ -674,7 +722,7 @@
       if (!value) return;
       boutiqueBrief = value;
       const local = localBrief(value);
-      $("#requirements").innerHTML = controls(local, Object.keys(fields));
+      $("#requirements").innerHTML = sourcingControls(local);
       $("#brief-status").textContent = "Demo · local extraction. Confirm every constraint before searching.";
       if (!form.elements.agent.checked) return;
       const original = JSON.stringify(readFilters($("#sourcing-form")));
@@ -683,7 +731,7 @@
       if (!form.isConnected || form.elements.brief.value.trim() !== value || JSON.stringify(readFilters($("#sourcing-form"))) !== original) return;
       if (response.mode === "live") {
         const merged = Object.fromEntries(Object.keys(fields).map((key) => [key, local[key] || response.fields[key]]));
-        $("#requirements").innerHTML = controls(merged, Object.keys(fields));
+        $("#requirements").innerHTML = sourcingControls(merged);
         $("#brief-status").textContent = "Live Lyzr · confirm each extracted requirement.";
       } else $("#brief-status").textContent = "Demo · " + response.reason + ". Confirm each requirement.";
     };
