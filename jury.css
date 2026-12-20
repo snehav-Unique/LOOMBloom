@@ -300,3 +300,8 @@ summary { width: fit-content; min-height: 38px; cursor: pointer; font-weight: 65
 [data-source="camera-clip"] .studio-icon { color: #b33424; fill: currentColor; fill-rule: evenodd; }
 .studio-read { justify-self: start; min-height: 44px; margin-bottom: .5rem; }
 .studio-read[aria-pressed="true"] { background: var(--indigo); color: white; }
+.weave-examples, .weave-summary { padding: 1rem; border: 1px solid #d9cbb7; border-radius: .6rem; background: #faf4e9; line-height: 1.55; }
+.weave-examples p { margin: .7rem 0 0; }
+.weave-summary { border-left: .25rem solid var(--indigo); }
+#edit-form { scroll-margin-top: 5rem; }
+#draft-status:empty { display:none; }

@@ -77,6 +77,7 @@ test("publish, find, request a customization and read the weaver reply", async (
   await expect(dialog).toContainText("maroon");
   await dialog.getByLabel("Message").fill(reply);
   await button("Send message").click();
+  await expect(dialog.locator(".thread li")).toContainText(reply);
   await dialog.getByLabel("Total (₹)").fill("2500");
   await dialog.getByLabel("ETA (days)").fill("15");
   await button("Send quote").click();

@@ -111,7 +111,7 @@
     const button = $("#dictate");
     recognition.onresult = (event) => {
       transcript.value = [original, event.results[0][0].transcript].filter(Boolean).join(" ");
-      draft.transcript = transcript.value;
+      transcript.dispatchEvent(new Event("input"));
     };
     const listening = t("Listening in {language}…", { language: languages[draft.lang].name });
     recognition.onerror = () => voiceStatus(t("Microphone permission or speech recognition failed. Type or use the sample transcript."));
@@ -197,9 +197,11 @@
       minQty: /\b(?:minimum|min\b|at least|moq)\b|ಕನಿಷ್ಠ|కనీసం/i.test(normalized) ? result.minQty : null,
       story: story?.slice(0, 700) || ""
     };
-    fields.title = garment ? localizedTitle(fields, draft.lang) : "";
+    const example = listingExamples().find(item => item.text === text.trim());
+    if (example) Object.assign(fields, example.facts);
+    fields.title = fields.garment ? localizedTitle(fields, draft.lang) : "";
     for (const [code, name] of [["en", "english"], ["kn", "kannada"], ["te", "telugu"]]) {
-      fields[name] = garment ? localizedTitle(fields, code) + (fields.price ? " · " + rupees(fields.price) : "") : "";
+      fields[name] = fields.garment ? localizedTitle(fields, code) + (fields.price ? " · " + rupees(fields.price) : "") : "";
     }
     return fields;
   }
@@ -212,13 +214,19 @@
     ].filter(Boolean).join(" ");
   }
 
-  function describe() {
-    main.insertAdjacentHTML("beforeend", `<section class="panel studio"><h2>${t("Describe your weave")}</h2>
-      <form id="describe-form" class="stack">
-        <div class="actions"><button id="dictate" type="button">${t("Record description")}</button><button id="sample-text" class="quiet" type="button">${t("Use sample transcript")}</button></div>
-        <small>${t("Speech recognition uses your browser’s service and may send audio to that provider.")}</small>
-        <label>${t("Editable transcript")}<textarea id="transcript" required maxlength="1800" rows="4" lang="${draft.lang}">${esc(draft.transcript)}</textarea></label>
-        <div class="form-grid">
+  function listingExamples() {
+    return [
+      {title:t("Ilkal cotton saree"),text:languages[draft.lang].sample,
+        facts:{garment:"saree",fabric:"cotton",colour:"red",region:"Ilkal, Karnataka",price:2200,minQty:10,leadDays:14}},
+      {title:t("Gadwal silk saree"),text:t("Blue silk saree from Gadwal, Telangana. Gold border. ₹4,800 per saree. Minimum 3. Ready in 21 days."),
+        facts:{garment:"saree",fabric:"silk",colour:"blue",region:"Gadwal, Telangana",price:4800,minQty:3,leadDays:21}},
+      {title:t("Striped dress material"),text:t("Green cotton dress material with fine stripes. ₹420 per metre. Minimum 5 metres. Ready in 7 days."),
+        facts:{garment:"fabric",fabric:"cotton",colour:"green",price:420,minQty:5,leadDays:7}}
+    ];
+  }
+
+  function productMedia() {
+    return `        <div class="form-grid">
           <label>${t("Product photo")}<input type="file" id="photo" accept="image/jpeg,image/png,image/webp"></label>
           <div>
             <button type="button" id="product-video" aria-expanded="false" aria-controls="video-sources">${t("Product video")}</button>
@@ -231,13 +239,12 @@
           </div>
         </div>
         <button type="button" id="sample-media" class="quiet">${t("Attach demo photo and clip")}</button>
-        <p id="media-status" role="status">${draft.video ? (draft.video === sampleVideo ? t("Demo media attached.") : t("Product video attached.")) : t("A playable product video is required.")} ${draft.image ? t("Photo attached.") : ""}</p>
+        <p id="media-status" role="status">${draft.video ? (draft.video === sampleVideo ? t("Demo media attached.") : t("Product video attached.")) : t("Video is needed for review, not for drafting.")} ${draft.image ? t("Photo attached.") : ""}</p>
         <small>${t("Use fictional or demo-cleared media. Approved listings are visible to everyone.")}</small>
-        <label class="check"><input type="checkbox" id="agent-consent" ${draft.consent ? "checked" : ""}> ${t("Allow Lyzr to process this transcript. Use product details only.")}</label>
-        <button type="submit">${t("Generate editable draft")}</button>
-        <p id="draft-status" role="status"></p>
-      </form></section>`);
-    const form = $("#describe-form");
+`;
+  }
+
+  function bindProductMedia(form) {
     const videoButton = $("#product-video"), sources = $("#video-sources");
     videoButton.onclick = () => {
       sources.hidden = !sources.hidden;
@@ -255,9 +262,6 @@
     }
     let loading = 0;
     const mediaVersions = { photo: 0, clip: 0 };
-    $("#dictate").onclick = dictate;
-    $("#transcript").oninput = (event) => { draft.transcript = event.target.value; };
-    $("#sample-text").onclick = () => { $("#transcript").value = draft.transcript = languages[draft.lang].sample; };
     $("#sample-media").onclick = () => {
       mediaVersions.clip++;
       if (!draft.image) draft.image = { kind: "photo", src: "collection.jpg", crop: 0 };
@@ -283,27 +287,86 @@
         } finally { loading--; }
       };
     }
+    return () => loading > 0;
+  }
+
+  function describe() {
+    main.insertAdjacentHTML("beforeend", `<section class="panel studio"><h2>${t("Describe your weave")}</h2>
+      <form id="describe-form" class="stack">
+        <div class="actions"><button id="dictate" type="button">${t("Record description")}</button></div>
+        <small>${t("Speech recognition uses your browser’s service and may send audio to that provider.")}</small>
+        <div class="weave-examples">
+          <label>${t("Sample descriptions")}<select id="description-example">
+            ${listingExamples().map((item,i)=>`<option value="${i}">${esc(item.title)}</option>`).join("")}
+          </select></label>
+          <p id="description-example-copy"></p>
+          <button id="sample-text" class="quiet" type="button">${t("Use sample transcript")}</button>
+        </div>
+        <label>${t("Editable transcript")}<textarea id="transcript" required maxlength="1800" rows="4" lang="${draft.lang}">${esc(draft.transcript)}</textarea></label>
+        <div id="description-summary" class="weave-summary" aria-live="polite"></div>
+        ${productMedia()}
+        <label class="check"><input type="checkbox" id="agent-consent" ${draft.consent ? "checked" : ""}> ${t("Allow Lyzr to process this transcript. Use product details only.")}</label>
+        <button type="submit">${t("Generate editable draft")}</button>
+        <p id="draft-status" role="status"></p>
+      </form></section>`);
+    const form = $("#describe-form");
+    const busy = bindProductMedia(form);
+    const transcript = $("#transcript");
+    const chooser = $("#description-example");
+    const summary = $("#description-summary");
+    const updateSummary = () => {
+      draft.transcript = transcript.value;
+      const text = transcript.value.trim();
+      const data = text ? localFields(text) : {};
+      const details = [data.title || [data.colour,data.fabric].filter(Boolean).join(" "), data.region, data.price && rupees(data.price),
+        data.minQty && t("Wholesale minimum")+": "+data.minQty,
+        data.leadDays && t("Lead time (days)")+": "+data.leadDays].filter(Boolean);
+      summary.textContent = t("Quick summary")+": "+(details.join(" · ") || t("Mention the item, fabric, colour, price and lead time."));
+      $("#draft-status").textContent = "";
+    };
+    $("#dictate").onclick = dictate;
+    transcript.oninput = updateSummary;
+    const examples = listingExamples();
+    const showExample = () => {
+      $("#description-example-copy").textContent = examples[chooser.value].text;
+    };
+    chooser.onchange = showExample;
+    showExample();
+    $("#sample-text").onclick = () => {
+      const example = examples[chooser.value];
+      if (transcript.value.trim() && !examples.some(item=>item.text===transcript.value.trim())) {
+        transcript.value = transcript.value.trim()+" "+example.text;
+      } else transcript.value = example.text;
+      updateSummary();
+      transcript.focus();
+    };
+    updateSummary();
     form.onsubmit = async (event) => {
       event.preventDefault();
-      if (loading) return notice(t("Wait for the media check to finish."));
-      if (!draft.video) return notice(t("Attach a playable product video or the demo clip."));
+      const warn = message => { $("#draft-status").textContent = message; };
+      if (busy()) return warn(t("Wait for the media check to finish."));
       stopRecognition();
       draft.transcript = $("#transcript").value.trim();
-      if (!draft.transcript) return notice(t("Enter a product description first."));
-      if (Store.hasContact(draft.transcript)) return notice(t("Remove contact details from the product description."));
+      if (!draft.transcript) return warn(t("Enter a product description first."));
+      if (Store.hasContact(draft.transcript)) return warn(t("Remove contact details from the product description."));
       draft.consent = $("#agent-consent").checked;
       const submit = form.querySelector("[type=submit]");
       submit.disabled = true;
       $("#draft-status").textContent = t("Preparing your draft…");
-      const fallback = localFields(draft.transcript);
-      const response = draft.consent ? await draftAgent("listing", draft.transcript, draft.lang) : { mode: "demo", reason: "Local draft selected" };
+      const unchanged = draft.previousText === draft.transcript && draft.fields;
+      const fallback = unchanged || localFields(draft.transcript);
+      draft.previousText = draft.transcript;
+      const response = draft.consent && !unchanged
+        ? await draftAgent("listing", draft.transcript, draft.lang)
+        : { mode: "demo", reason: "Local draft selected" };
       if (!form.isConnected) return;
       draft.fields = response.mode === "live"
         ? { ...response.fields, garment: response.fields.garment || fallback.garment }
         : fallback;
-      draft.source = response.mode === "live" ? t("Live Lyzr draft") : draft.lang === "en" ? "Demo · " + response.reason : t("Local draft");
+      if (!unchanged) draft.source = response.mode === "live" ? t("Live Lyzr draft") : t("Local draft");
       draft.step = 1;
       render("new", true);
+      $("#edit-form").scrollIntoView({block:"start"});
     };
   }
 
@@ -332,9 +395,11 @@
           <p class="muted">${t("Separate options with commas. For body, border and pallu, use colour names such as gold, maroon or indigo.")}</p>
           <div class="form-grid">${zones.map((zone) => `<label>${t(label(zone))}<input name="option-${zone}" maxlength="140" value="${esc(draft.options?.[zone]?.join(", "))}"></label>`).join("")}</div>
         </fieldset>
+        ${productMedia()}
         <div class="actions"><button type="submit">${t("Review complete draft")}</button><button class="quiet" type="button" id="back">${t("Back to description")}</button></div>
       </form></section>`);
     const form = $("#edit-form");
+    const busy = bindProductMedia(form);
     const storyVideoInput = $("#story-video");
     const storyStatus = $("#story-video-status");
     const removeStoryVideo = $("#remove-story-video");
@@ -384,6 +449,13 @@
     form.onsubmit = (event) => {
       event.preventDefault();
       if (reviewButton.disabled) return;
+      if (busy() || !draft.video) {
+        const status = $("#media-status");
+        status.textContent = t(busy() ? "Wait for the media check to finish." : "Attach a playable product video or the demo clip.");
+        status.scrollIntoView({block:"center"});
+        $("#product-video").focus({preventScroll:true});
+        return;
+      }
       capture();
       if ([...Object.values(d), ...Object.values(draft.options).flat()].some(Store.hasContact)) return notice(t("Remove contact details before continuing."));
       if (draft.allow && !Object.keys(draft.options).length) return notice(t("Add at least one allowed option."));
