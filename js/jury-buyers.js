@@ -610,10 +610,7 @@
   }
 
   function garment(spec = {}, turn = 0, kind = "saree") {
-    return `<div class="garment-stage" role="img" aria-label="${esc("Illustrative garment, " + Object.entries(spec).map(([key, value]) => key + " " + value).join(", "))}">
-      <div class="garment-model ${kind === "fabric" ? "fabric-model" : ""}" style="--turn:${Number(turn) || 0}deg;--cloth:${zoneColour(spec.body, "#612c40")};--border:${zoneColour(spec.border, "#b08340")};--pallu:${zoneColour(spec.pallu, "#8c343f")}">
-        ${["front", "back", "left", "right"].map((face) => `<div class="model-face ${face}">${kind === "fabric" ? "<i></i>" : '<i class="model-head"></i><i class="model-torso"></i><i class="model-skirt"></i><i class="model-pallu"></i>'}</div>`).join("")}
-      </div></div>`;
+    return `<garment-view class="garment-stage" kind="${esc(kind)}" data-spec="${esc(JSON.stringify(spec))}" angle="${Number(turn)}" aria-label="Rotatable 3D garment">Loading 3D preview…</garment-view>`;
   }
 
   function showCustom(l, initial = {}) {
@@ -621,8 +618,8 @@
     if (!Object.keys(options).length) return notice("The weaver has not opened customization for this item.");
     const pins = initial.pins || [];
     open(`<h2>Customize your weave</h2><div class="detail-grid">
-      <div><div id="garment"></div><label>Rotate garment<input id="rotation" type="range" min="-180" max="180" value="0"></label>
-      <p class="muted">${l.garment === "fabric" ? "Illustrative fabric preview." : "Illustrative 3D mannequin. Colours and drape will vary."} Fabric, weave and length preferences are sent to the weaver.</p></div>
+      <div><div id="garment">${garment(initial,0,l.garment)}</div><label>Rotate garment<input id="rotation" type="range" min="-180" max="180" value="0"></label>
+      <p class="muted">${l.garment === "fabric" ? "Illustrative fabric preview." : "Drag to turn the 3D model. Length changes the pleats and pallu drop. Fit and colours are approximate."} Fabric, weave and length preferences are sent to the weaver.</p></div>
       <form id="spec-form" class="stack"><h3>${esc(l.title)}</h3>
         ${Object.entries(options).map(([name, values]) => `<label>${esc(label(name))}<select name="${esc(name)}">${values.map((value) =>
           `<option ${initial[name] === value ? "selected" : ""}>${esc(value)}</option>`).join("")}</select></label>
@@ -634,26 +631,33 @@
       </form></div>`);
     const form = $("#spec-form");
     const swatches = [...form.querySelectorAll(".swatch")];
-    const readSpec = () => Object.fromEntries(Object.keys(options).map((key) => [key, form.elements[key].value]));
+    const readSpec = () => Object.fromEntries(Object.keys(options).map((key) => [key, form.elements.namedItem(key).value]));
     const preview = () => {
-      $("#garment").innerHTML = garment(readSpec(), $("#rotation").value, l.garment);
-      for (const button of swatches) button.setAttribute("aria-pressed", form.elements[button.dataset.zone].value === button.dataset.value);
+      $("#garment garment-view").dataset.spec = JSON.stringify(readSpec());
+      for (const button of swatches) button.setAttribute("aria-pressed", form.elements.namedItem(button.dataset.zone).value === button.dataset.value);
     };
     for (const button of swatches) button.onclick = () => {
-      form.elements[button.dataset.zone].value = button.dataset.value;
+      form.elements.namedItem(button.dataset.zone).value = button.dataset.value;
       preview();
     };
-    form.oninput = preview;
-    $("#rotation").oninput = preview;
+    form.onchange = preview;
+    $("#rotation").oninput = event => $("#garment garment-view").setAttribute("angle",event.target.value);
     bindAnnotation(form, l, pins);
     $("#spec-mirror").onclick = () => mirror(l, { ...readSpec(), note: $("#spec-note").value, pins });
     form.onsubmit = async (event) => {
       event.preventDefault();
+      if (!JuryRules.validPins(pins)) return notice("Add a short note to every pin without contact details, or remove unused pins.");
+      if (JuryRules.hasContact($("#spec-note").value)) return notice("Remove contact details from your note before sending.");
+      const send = form.querySelector("button:not([type])");
+      send.disabled = true;
       const request = await Store.recordRequest(Store.listing(l.id), "customer", "custom", {
         spec: readSpec(), note: $("#spec-note").value, pins
       });
       if (request) openRequest(request.id, "customer");
-      else notice("Could not send. Check that the weaver still allows these choices.");
+      else {
+        send.disabled = false;
+        notice("Request not saved. Check your connection and sign-in, then retry.");
+      }
     };
     preview();
   }

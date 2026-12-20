@@ -13,7 +13,7 @@ import { sourceMatches, validRequirements } from "./sourcing.mjs";
 import JuryRules from "./js/jury-rules.js";
 
 // Keep the original public URLs for saved listings and shared links.
-const mediaPaths = new Map();
+const mediaPaths = new Map([["/js/three-core.js",new URL("./node_modules/three/build/three.module.min.js",import.meta.url)]]);
 if (!process.env.VERCEL) {
   for (const folder of readdirSync(new URL("./assets/", import.meta.url), {withFileTypes:true})) {
     if (!folder.isDirectory()) continue;

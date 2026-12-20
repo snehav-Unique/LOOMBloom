@@ -19,6 +19,7 @@ for (const file of readdirSync("js").filter(f=>f.endsWith(".js")))
   copyFileSync("js/"+file,out+"/public/js/"+file);
 for (const file of ["accounts.mjs","database.mjs","server.mjs","lyzr.mjs","sourcing.mjs","fitting.mjs","js/jury-rules.js","js/sarees.js"])
   copyFileSync(file,out+"/"+file);
+copyFileSync("node_modules/three/build/three.module.min.js",out+"/public/js/three-core.js");
 const seed = vm.runInNewContext(["lexicon","ai","jury-rules","sarees","store"].map(f=>readFileSync("js/"+f+".js","utf8")).join("\n")+"\nStore.state", {localStorage:{getItem(){return null}}});
 if (!seed?.listings?.length) throw Error("Missing demo seed");
 writeFileSync(out+"/seed.json", JSON.stringify(seed));
