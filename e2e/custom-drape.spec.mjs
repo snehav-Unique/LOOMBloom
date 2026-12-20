@@ -12,6 +12,16 @@ test("Ilkal 3D drape rotates, changes colour and length, and sends the selected 
   const shot=async()=>view.screenshot();
   const front=await shot();
   await view.screenshot({path:".loom-data/front-"+info.project.name+".png"});
+  for (const focus of ["shoulder","hem",""]) {
+    await page.locator('[data-focus="'+focus+'"]').click();
+    await expect(view).toHaveAttribute("focus",focus);
+    if (focus) {
+      expect((await shot()).equals(front)).toBe(false);
+      await view.screenshot({path:".loom-data/"+focus+"-"+info.project.name+".png"});
+    }
+  }
+  await page.locator("#rotation").fill("90");
+  await view.screenshot({path:".loom-data/profile-"+info.project.name+".png"});
   await page.locator("#rotation").fill("135");
   expect((await shot()).equals(front)).toBe(false);
   const rear=await shot();

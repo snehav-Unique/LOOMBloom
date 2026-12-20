@@ -1,14 +1,14 @@
 // Parametric dress form. All coordinates are in metres; cloth length is
 // distributed between front pleats and the fall behind the left shoulder.
 const {sin,cos,PI} = Math;
-function build(T, spec, fabric) {
+function build(T, spec, fabric, form) {
   const model = new T.Group();
   const length = Math.min(9,Math.max(3,parseFloat(spec.length)||5.5));
   const extra = length-5.5;
   const silk = /silk|satin/i.test(spec.fabric);
   const material = (color,roughness=.8,metalness=0) =>
     new T.MeshStandardMaterial({color,roughness,metalness,side:T.DoubleSide});
-  const clay = material(0xb99a82);
+  const clay = material(0x3d4044,.43,.18);
   const gold = material(Jury.swatchColour(spec.border)||"#d8a34e",.34,.42);
   const body = material(Jury.swatchColour(spec.body)||"#922532",silk ? .34:.72);
   const pallu = material(Jury.swatchColour(spec.pallu)||"#762539",silk ? .32:.65);
@@ -29,6 +29,23 @@ function build(T, spec, fabric) {
   body.map=pallu.map=map;
   body.bumpMap=pallu.bumpMap=map;
   body.bumpScale=pallu.bumpScale=.0006;
+  const thread=tile.cloneNode();
+  const loom=thread.getContext("2d");
+  loom.fillStyle="#fffbea"; loom.fillRect(0,0,128,128);
+  for(let i=0;i<128;i+=3) {
+    loom.fillStyle=i%2?"#e2d6b7":"#cdbd9f";
+    loom.fillRect(i,0,1,128);
+    loom.fillStyle="#99754e33";
+    loom.fillRect(0,i,128,1);
+  }
+  const zari=new T.CanvasTexture(thread);
+  zari.wrapS=zari.wrapT=T.RepeatWrapping;
+  zari.colorSpace=T.SRGBColorSpace;
+  gold.map=zari;
+  gold.bumpMap=zari;
+  gold.bumpScale=.0009;
+  gold.roughness=.41;
+  gold.metalness=.35;
   function add(geometry,mat) {
     const mesh=new T.Mesh(geometry,mat);
     model.add(mesh);
@@ -49,19 +66,15 @@ function build(T, spec, fabric) {
     add(g,mat);
   }
   function ribbon(point,mat) {
-    sheet(mat,point);
+    sheet(mat,point,96,108);
     for (const start of [0,.066,.922,.947]) {
       const width=start===0||start===.947 ? .053:.012;
-      sheet(gold,(u,v)=>point(start+width*u,v,.002),6,64);
+      sheet(gold,(u,v)=>point(start+width*u,v,.003),8,108);
     }
   }
   if (fabric) {
     ribbon((u,v,d=0)=>[(u-.5)*.79,1.58-v*(1.38+extra*.06),.044*sin(27*u+v)+d],body);
     return model;
-  }
-  function oval(x,y,z,a,b,c,mat=clay,angle=0) {
-    const part=add(new T.SphereGeometry(1,40,30),mat);
-    part.scale.set(a,b,c); part.position.set(x,y,z); part.rotation.z=angle;
   }
   function loft(rows,mat,x=0,angle=0) {
     const curve=new T.CatmullRomCurve3(rows.map(([y,w,d])=>new T.Vector3(w,y,d)));
@@ -70,15 +83,35 @@ function build(T, spec, fabric) {
       return [x+r.x*sin(a)+angle*v,r.y,r.z*cos(a)];
     },72,48,10);
   }
-  loft([[1.43,.078,.074],[1.54,.058,.062],[1.64,.063,.066]],clay);
-  loft([[1.55,.012,.044],[1.58,.061,.084],[1.66,.092,.101],[1.74,.087,.095],[1.79,.055,.067],[1.808,.001,.001]],clay);
-  loft([[.86,.18,.14],[1.07,.139,.111],[1.19,.156,.123],[1.32,.193,.156],[1.42,.196,.119],[1.46,.16,.093],[1.49,.061,.064]],body);
+  const bytes = value => Uint8Array.from(atob(value),c=>c.charCodeAt(0)).buffer;
+  const anatomy = new T.BufferGeometry();
+  const coords = Float32Array.from(new Int16Array(bytes(form.positions)),n=>n/10000);
+  anatomy.setAttribute("position",new T.BufferAttribute(coords,3));
+  anatomy.setIndex(new T.BufferAttribute(new Uint16Array(bytes(form.triangles)),1));
+  anatomy.computeVertexNormals();
+  add(anatomy,clay);
+  // The featureless face of the display form is continuous around the jaw.
+  const mask = new T.CatmullRomCurve3([
+    [.006,1.505,.008],[.034,1.517,.048],[.052,1.55,.072],
+    [.071,1.61,.09],[.078,1.68,.1],[.067,1.725,.083],[.04,1.754,.062],[.002,1.77,.005]
+  ].map(row=>new T.Vector3(...row)));
+  sheet(clay,(u,v)=>{
+    const r=mask.getPoint(v), a=u*PI*2;
+    return [r.x*sin(a),r.y,r.z*cos(a)+.046*(1-v)**2+.009];
+  });
+  loft([[1.43,.075,.067],[1.50,.048,.046],[1.56,.047,.05]],clay);
+  const blouse=[[.86,.18,.14],[1.07,.139,.111],[1.19,.156,.123],[1.32,.193,.156],[1.42,.196,.119],[1.46,.16,.102],[1.49,.065,.078]];
+  loft(blouse,body);
+  // Clearance envelope sampled once per millimetre, shared by the trim and pleats.
+  const outline=new T.CatmullRomCurve3(blouse.map(([y,w,d])=>new T.Vector3(w,y,d)));
+  const profile=[];
+  for(let i=0;i<=1600;i++) {
+    const r=outline.getPoint(i/1600);
+    profile[Math.round(r.y*1000)]=r;
+  }
   for (const side of [-1,1]) {
-    oval(side*.11,.046,.035,.066,.045,.119);
-    loft([[1.41,.053,.065],[1.25,.048,.056],[1.12,.041,.047],[1.03,.043,.047],[.88,.029,.031]],clay,side*.187,side*.109);
-    oval(side*.303,.815,.002,.033,.10,.047,clay,side*.09);
-    loft([[1.46,.009,.02],[1.43,.063,.074],[1.36,.07,.081],[1.235,.061,.065]],body,side*.164,side*.071);
-    loft([[1.25,.063,.067],[1.226,.062,.067]],gold,side*.23,side*.007);
+    loft([[1.46,.009,.02],[1.43,.063,.074],[1.36,.07,.081],[1.235,.069,.074]],body,side*.164,side*.071);
+    loft([[1.25,.07,.075],[1.226,.069,.075]],gold,side*.23,side*.007);
   }
   function skirt(u,v,d=0) {
     const a=(u-.5)*2*PI;
@@ -86,18 +119,24 @@ function build(T, spec, fabric) {
     const pleat=Math.exp(-a*a*4)*(.023+.006*extra)*(1+cos(35*a+v));
     const fold=(.014*sin(18*a+v)+.009*cos(27*a-v)+pleat)*(.16+.84*v);
     const r=.149+hip+.147*v+fold+d;
-    return [r*sin(a),1.095-1.035*v+.018*sin(a+.2)*(1-v)+.009*v*sin(9*a),r*.795*cos(a)];
+    return [r*sin(a),1.095-1.06*v+.018*sin(a+.2)*(1-v)+.009*v*sin(9*a),r*.795*cos(a)];
   }
-  sheet(body,skirt,216,65,19);
-  for(const [start,w] of [[.004,.011],[.021,.004],[.878,.003],[.894,.006],[.91,.009],[.929,.055],[.993,.007]]) {
-    sheet(gold,(u,v)=>skirt(u,start+w*v,.002),216,6);
+  sheet(body,skirt,432,65,19);
+  // Sawtooth temple edging follows each pleat instead of floating above it.
+  sheet(gold,(u,v)=>{
+    const tooth=1-Math.abs(2*((u*36)%1)-1);
+    return skirt(u,.911-v*.048*tooth,.002);
+  },432,4);
+
+  for(const [start,w] of [[.004,.011],[.021,.004],[.912,.007],[.927,.004],[.938,.035],[.981,.005],[.993,.007]]) {
+    sheet(gold,(u,v)=>skirt(u,start+w*v,.002),432,6);
   }
   // Gather from the opposite hip, round the shoulder, then unfold down the back.
   const path=new T.CatmullRomCurve3([
-    [-.175,.91,.077],[-.123,1.025,.168],[.015,1.185,.179],
-    [.111,1.34,.162],[.154,1.463,.082],[.159,1.485,0],
-    [.165,1.45,-.112],[.163,1.21,-.164],[.158,.94,-.196],
-    [.164,Math.max(.13,.663-extra*.43),-.255]
+    [-.175,.91,.077],[-.123,1.025,.151],[.015,1.185,.148],
+    [.111,1.34,.16],[.154,1.463,.082],[.159,1.485,0],
+    [.165,1.45,-.112],[.163,1.21,-.15],[.158,.94,-.17],
+    [.164,Math.max(.13,.663-extra*.43),-.207]
   ].map(([x,y,z])=>new T.Vector3(x,y,z)));
   const widths=[.048,.126,.179,.139,.083,.081,.091,.121,.15,.18];
   function drape(u,v,d=0) {
@@ -105,12 +144,27 @@ function build(T, spec, fabric) {
     const i=Math.min(8,Math.floor(v*9)), w=T.MathUtils.lerp(widths[i],widths[i+1],9*v-i);
     const front=Math.max(0,Math.min(1,(.46-v)*7));
     const across=(u-.5)*2, offset=across*w;
-    const wave=(.011*sin(31*u+v*3)+.005*sin(56*u-v))*(.36+.64*Math.abs(t.y))+d;
-    return [p.x+offset*(1-.26*front),p.y-offset*front*.64-wave*t.z,
-      p.z+wave*t.y-front*.037*across*across];
+    const wave=(.009*sin(31*u+v*3)+.004*sin(56*u-v))*(.36+.64*Math.abs(t.y));
+    const x=p.x+offset*(1-.26*front), y=p.y-offset*front*.64-wave*t.z;
+    let z=p.z+wave*t.y-front*.024*across*across;
+    const r=profile[Math.round(y*1000)];
+    if(r && v<.45) {
+      const chest=r.z*Math.sqrt(Math.max(0,1-(x/r.x)**2));
+      const waist=.166*Math.sqrt(Math.max(0,1-(x/.206)**2))*T.MathUtils.smoothstep(1.17-y,0,.105);
+      const clearance=Math.max(chest,waist)+.013+wave;
+      const delta=z-clearance;
+      z=clearance+.5*(delta+Math.sqrt(delta*delta+.000045));
+    }
+    return [x,y-d*t.z,z+d*t.y];
   }
   ribbon(drape,pallu);
-  for(const v of [.906,.93,.981]) sheet(gold,(u,t)=>drape(u,v+t*(v===.93?.038:.009),.003),80,4);
+  for(const v of [.906,.917,.93,.956,.981]) sheet(gold,(u,t)=>drape(u,v+t*(v===.93 ? .016 : .004),.003),80,4);
+  for(let i=0;i<31;i++) {
+    const u=(i+.5)/31, end=drape(u,1);
+    const fringe=add(new T.CylinderGeometry(.002,.0035,.039+.008*sin(i),6),i%4? pallu:gold);
+    fringe.position.set(end[0],end[1]-.018,end[2]);
+    fringe.rotation.z=.13*sin(i*3);
+  }
   return model;
 }
 
@@ -121,10 +175,11 @@ function dispose(model) {
 }
 
 class GarmentView extends HTMLElement {
-  static observedAttributes=["angle","data-spec"];
+  static observedAttributes=["angle","data-spec","focus"];
   async connectedCallback() {
     try {
-      const T=await import("./three-core.js");
+      const [T,form]=await Promise.all([import("./three-core.js"),import("./form-geometry.js")]);
+      this.form=form;
       if (!this.isConnected) return;
       this.T=T;
       const renderer=this.renderer=new T.WebGLRenderer({alpha:true,antialias:true});
@@ -132,8 +187,8 @@ class GarmentView extends HTMLElement {
       const canvas=renderer.domElement;
       this.replaceChildren(canvas);
       const scene=this.scene=new T.Scene();
-      scene.add(new T.HemisphereLight(0xfff7ee,0x92796c,1.65));
-      for(const [x,y,z,intensity] of [[3,5,4,2.1],[-3,2,-3,2.3],[-3,1,2,.65]]) {
+      scene.add(new T.HemisphereLight(0xfffaf4,0x8e8282,1.18));
+      for(const [x,y,z,intensity] of [[3,5,4,2.05],[-3,2,-3,3.1],[-3,1,2,.69],[2,1,-4,1.25]]) {
         const light=new T.DirectionalLight(0xffffff,intensity);
         light.position.set(x,y,z); scene.add(light);
       }
@@ -161,18 +216,22 @@ class GarmentView extends HTMLElement {
   }
   attributeChangedCallback(name,old,value) {
     if(!this.renderer || old===value) return;
-    if(name==="angle") this.paint(); else this.refresh();
+    if(name==="data-spec") this.refresh(); else this.paint();
   }
   refresh() {
     if(this.model) { this.scene.remove(this.model); dispose(this.model); }
-    this.model=build(this.T,JSON.parse(this.dataset.spec),this.getAttribute("kind")==="fabric");
+    this.model=build(this.T,JSON.parse(this.dataset.spec),this.getAttribute("kind")==="fabric",this.form);
     this.scene.add(this.model);
     this.paint();
   }
   paint() {
     if(!this.model || !this.clientHeight) return;
     this.camera.aspect=this.clientWidth/this.clientHeight;
-    this.camera.position.z=Math.max(3.75,1.55/this.camera.aspect);
+    const focus=this.getAttribute("focus");
+    const center=focus==="shoulder"?1.29:focus==="hem" ? .36:.90;
+    const distance=focus ? Math.max(1.54,1.44/this.camera.aspect) : Math.max(3.75,1.55/this.camera.aspect);
+    this.camera.position.set(0,center+.10,distance);
+    this.camera.lookAt(0,center,0);
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(this.clientWidth,this.clientHeight,false);
     this.model.rotation.y=Number(this.getAttribute("angle"))*PI/180;

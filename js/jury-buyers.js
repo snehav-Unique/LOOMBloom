@@ -619,6 +619,11 @@
     const pins = initial.pins || [];
     open(`<h2>Customize your weave</h2><div class="detail-grid">
       <div><div id="garment">${garment(initial,0,l.garment)}</div><label>Rotate garment<input id="rotation" type="range" min="-180" max="180" value="0"></label>
+      <div class="actions drape-views" role="group" aria-label="Preview detail">
+        <button type="button" class="quiet" data-focus="" aria-pressed="true">Full view</button>
+        <button type="button" class="quiet" data-focus="shoulder" aria-pressed="false">${l.garment==="fabric"?"Top":"Shoulder"}</button>
+        <button type="button" class="quiet" data-focus="hem" aria-pressed="false">Border</button>
+      </div>
       <p class="muted">${l.garment === "fabric" ? "Illustrative fabric preview." : "Drag to turn the 3D model. Length changes the pleats and pallu drop. Fit and colours are approximate."} Fabric, weave and length preferences are sent to the weaver.</p></div>
       <form id="spec-form" class="stack"><h3>${esc(l.title)}</h3>
         ${Object.entries(options).map(([name, values]) => `<label>${esc(label(name))}<select name="${esc(name)}">${values.map((value) =>
@@ -642,6 +647,11 @@
     };
     form.onchange = preview;
     $("#rotation").oninput = event => $("#garment garment-view").setAttribute("angle",event.target.value);
+    const views = body.querySelectorAll(".drape-views button");
+    for (const button of views) button.onclick = () => {
+      $("#garment garment-view").setAttribute("focus",button.dataset.focus);
+      for (const item of views) item.setAttribute("aria-pressed",String(item===button));
+    };
     bindAnnotation(form, l, pins);
     $("#spec-mirror").onclick = () => mirror(l, { ...readSpec(), note: $("#spec-note").value, pins });
     form.onsubmit = async (event) => {
